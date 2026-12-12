@@ -1,0 +1,92 @@
+"""Local CLI for the contest preparation toolkit."""
+
+import argparse
+import csv
+import json
+import math
+import sys
+from pathlib import Path
+
+from . import __version__
+from .tools import call, descriptors, read_csv
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="apthq", description=__doc__)
+    parser.add_argument("--version", action="version", version=__version__)
+    sub = parser.add_subparsers(dest="command", required=True)
+    listing = sub.add_parser("list", help="show tool names or one JSON schema")
+    listing.add_argument("name", nargs="?")
+    run = sub.add_parser("call", help="run one calculation locally")
+    run.add_argument("name")
+    run.add_argument(
+        "arguments", nargs="?", default="{}", help="JSON object, - for stdin, or @file.json"
+    )
+    server = sub.add_parser("mcp", help="start sequential stdio server")
+    for item in (run, server):
+        item.add_argument("--csv", help="preload numeric CSV columns for @name references")
+    pack = sub.add_parser("bundle", help="inline Python library symbols or the C++ header")
+    pack.add_argument("entry")
+    pack.add_argument("-o", "--output", required=True, help="new file, never overwritten")
+    sub.add_parser("demo", help="run a small deterministic walk-forward experiment")
+    args = parser.parse_args(argv)
+    try:
+        if args.command == "bundle":
+            from .bundle import bundle
+
+            out = bundle(args.entry, args.output)
+        elif args.command == "list":
+            entries = {d["name"]: d for d in descriptors()}
+            if args.name is None:
+                out = {k: d["description"] for k, d in entries.items()}
+            elif args.name in entries:
+                out = entries[args.name]
+            else:
+                raise ValueError("unknown tool")
+        elif args.command == "demo":
+            prices = [
+                100 + 0.02 * i + 2 * math.sin(i / 6) + math.cos(i / 17) for i in range(181)
+            ]
+            result = call(
+                "experiment",
+                {
+                    "prices": prices,
+                    "train": 90,
+                    "test": 30,
+                    "options": {"fee_bps": 2, "slippage_bps": 1},
+                },
+            )
+            out = {
+                "synthetic": True,
+                "folds": len(result["folds"]),
+                "out_of_sample": result["stats"],
+                "reference": result["reference"],
+                "resampling": result["resampling"],
+            }
+        else:
+            columns = read_csv(args.csv) if args.csv else {}
+            if args.command == "mcp":
+                from .server import serve
+
+                return serve(columns)
+            raw = args.arguments
+            if raw == "-":
+                raw = sys.stdin.read()
+            elif raw.startswith("@"):
+                raw = Path(raw[1:]).read_text(encoding="utf-8")
+            out = call(args.name, json.loads(raw), columns)
+        print(json.dumps(out, allow_nan=False, ensure_ascii=False, indent=2))
+    except (
+        ValueError,
+        TypeError,
+        OSError,
+        ArithmeticError,
+        SyntaxError,
+        csv.Error,
+        RecursionError,
+    ) as exc:
+        parser.error(str(exc))
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,14 @@
+{
+  "prices": "@close",
+  "train": 80,
+  "test": 24,
+  "gap": 4,
+  "objective": "utility",
+  "candidates": [
+    {"name":"momentum", "window":8},
+    {"name":"breakout", "window":16},
+    {"name":"reversion", "window":12, "entry":1.5},
+    {"name":"vol_momentum", "window":10, "risk_window":14, "target":0.006}
+  ],
+  "options": {"lag":1, "fee_bps":2, "slippage_bps":1, "borrow_bps":0.2}
+}

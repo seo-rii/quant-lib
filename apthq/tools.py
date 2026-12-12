@@ -1,0 +1,485 @@
+"""One bounded registry for MCP and the local JSON CLI. No model or network calls."""
+
+import csv
+import inspect
+import math
+
+from . import execution, indicators, metrics, portfolio, pricing, research, signals
+from .backtest import backtest, replay
+
+
+def read_csv(path):
+    """Load explicitly selected, UTF-8 CSV with numeric columns. Optional first time column."""
+    with open(path, "r", encoding="utf-8-sig", newline="") as file:
+        reader = csv.reader(file, strict=True)
+        header = next(reader, [])
+        if (
+            not header
+            or len(set(header)) != len(header)
+            or any(not k.strip() or "," in k for k in header)
+        ):
+            raise ValueError("unique, nonempty column names required")
+        offset = int(header[0].lower() in ("time", "timestamp", "date"))
+        cols = {k: [] for k in header[offset:]}
+        if not 1 <= len(cols) <= 32:
+            raise ValueError("need 1..32 numeric columns")
+        previous = None
+        for i, row in enumerate(reader, 2):
+            if len(row) != len(header) or i > 50001 or (i - 1) * len(cols) > 200000:
+                raise ValueError("bad CSV width or too much data at line %d" % i)
+            if offset:
+                stamp = row[0]
+                try:
+                    stamp = float(stamp)
+                except ValueError:
+                    if not stamp.strip():
+                        raise ValueError("empty timestamp") from None
+                if isinstance(stamp, float) and not math.isfinite(stamp):
+                    raise ValueError("invalid timestamp")
+                if previous is not None and (
+                    type(previous) is not type(stamp) or stamp <= previous
+                ):
+                    raise ValueError("timestamps must strictly increase")
+                previous = stamp
+            for k, value in zip(cols, row[offset:]):
+                try:
+                    number = float(value)
+                    if not math.isfinite(number):
+                        raise ValueError
+                except ValueError:
+                    raise ValueError("invalid number at line %d in %s" % (i, k)) from None
+                cols[k].append(number)
+    if not next(iter(cols.values())):
+        raise ValueError("empty CSV")
+    return cols
+
+
+def _array(item, maximum=50000):
+    return {"type": "array", "items": item, "maxItems": maximum}
+
+
+def _enum(*values):
+    return {"type": "string", "enum": list(values)}
+
+
+def _obj(props, required=(), extra=False):
+    return {
+        "type": "object",
+        "properties": props,
+        "required": list(required),
+        "additionalProperties": extra,
+    }
+
+
+NUM = {"type": "number"}
+INT = {"type": "integer"}
+BOOL = {"type": "boolean"}
+VECTOR = _array(NUM)
+MATRIX = _array(_array(NUM, 32))
+LEVELS = _array(_array(NUM, 2), 2048)
+PRICE = {
+    "anyOf": [VECTOR, {"type": "string"}],
+    "description": "Positive closes, or preloaded @close.",
+}
+MARKET = {
+    "anyOf": [MATRIX, {"type": "string"}],
+    "description": "Time by asset prices, or @A,B.",
+}
+SPEC = _obj({"name": _enum(*signals.STRATEGIES)}, ["name"], NUM)
+OPTIONS = _obj(
+    {
+        "lag": INT,
+        "fee_bps": NUM,
+        "slippage_bps": NUM,
+        "borrow_bps": NUM,
+        "periods": NUM,
+        "gross_limit": NUM,
+        "band": NUM,
+        "long_only": BOOL,
+        "liquidate": BOOL,
+    }
+)
+OPTIONS["description"] = (
+    "Default lag 1, costs 0 bps, periods 1, gross_limit 1. long_only clips named signals."
+)
+SEARCH = {
+    "prices": PRICE,
+    "candidates": _array(SPEC, 64),
+    "objective": _enum("utility", "total_return", "sharpe", "sortino", "calmar"),
+    "options": OPTIONS,
+}
+FOLDS = dict(SEARCH, train=INT, test=INT, gap=INT)
+_REGISTRY = {}
+
+
+def _tool(name, help_text, **fields):
+    def register(fn):
+        params = inspect.signature(fn).parameters
+        schema = {}
+        required = []
+        for key, param in params.items():
+            default = param.default
+            if default is inspect.Parameter.empty:
+                required.append(key)
+            field = fields.get(key, INT if type(default) is int else NUM)
+            if default is not inspect.Parameter.empty and default is not None:
+                field = dict(field, default=default)
+            schema[key] = field
+        if fields.keys() - params.keys():
+            raise ValueError("unknown schema fields")
+        _REGISTRY[name] = (fn, help_text, _obj(schema, required))
+        return fn
+
+    return register
+
+
+@_tool("catalog", "List strategy names, numeric defaults, meanings and registered CSV columns.")
+def catalog():
+    return {
+        "strategies": {
+            name: {
+                "defaults": {
+                    k: p.default
+                    for k, p in inspect.signature(fn).parameters.items()
+                    if k != "prices"
+                },
+                "description": fn.__doc__,
+            }
+            for name, fn in signals.STRATEGIES.items()
+        },
+        "default_candidates": list(research.DEFAULT_CANDIDATES),
+    }
+
+
+@_tool(
+    "snapshot",
+    "Latest SMA, EMA, RSI, population sigma, z-score, regression, bands and prior channel.",
+    prices=PRICE,
+)
+def snapshot(prices, window=14):
+    if window < 2 or not prices:
+        raise ValueError("window >= 2 and prices required")
+    funcs = [
+        indicators.sma,
+        indicators.ema,
+        indicators.rsi,
+        indicators.rolling_std,
+        indicators.zscore,
+        indicators.rolling_regression,
+        indicators.bollinger,
+        indicators.donchian,
+    ]
+    return {f.__name__: f(prices, window)[-1] for f in funcs}
+
+
+@_tool(
+    "signals",
+    "Trailing signed unit targets after each observed close. Use catalog for parameters.",
+    prices=PRICE,
+    candidate=SPEC,
+)
+def signal_tail(prices, candidate, tail=10):
+    if not 1 <= tail <= 500 or not prices:
+        raise ValueError("need prices and tail between 1 and 500")
+    return {"targets": signals.signal(prices=prices, **candidate)[-tail:]}
+
+
+def _opts(options):
+    return options or {}
+
+
+@_tool(
+    "backtest",
+    "Net close replay for one strategy or explicit targets. Returns stats and optional tail.",
+    prices=PRICE,
+    candidate=SPEC,
+    targets=VECTOR,
+    options=OPTIONS,
+)
+def single(prices, candidate=None, targets=None, options=None, tail=0):
+    if (candidate is None) == (targets is None) or not 0 <= tail <= 500:
+        raise ValueError("supply exactly one of candidate, targets and tail 0..500")
+    if candidate is not None:
+        targets = signals.signal(prices=prices, **candidate)
+        if _opts(options).get("long_only"):
+            targets = [max(0, x) for x in targets]
+    result = backtest(prices, targets, **_opts(options))
+    return {
+        "stats": result["stats"],
+        **({k: v[-tail:] for k, v in result.items() if k != "stats"} if tail else {}),
+    }
+
+
+@_tool(
+    "compare",
+    "Rank up to 64 candidates in sample. Utility is total return minus max drawdown.",
+    **SEARCH,
+)
+def ranking(prices, candidates=None, objective="utility", options=None):
+    return {
+        "ranking": research.compare(prices, _choices(candidates), objective, **_opts(options))
+    }
+
+
+def _choices(candidates):
+    return research.DEFAULT_CANDIDATES if candidates is None else candidates
+
+
+@_tool(
+    "experiment",
+    "Select by expanding training windows. Evaluate flat test folds, stress the last pick, resample net returns. Counts are intervals.",
+    **FOLDS,
+)
+def experiment(
+    prices, train, test, candidates=None, gap=0, objective="utility", seed=42, options=None
+):
+    return research.experiment(
+        prices, train, test, _choices(candidates), gap, objective, seed, **_opts(options)
+    )
+
+
+@_tool(
+    "walk_forward",
+    "Expanding training, gap, non-overlapping test intervals. Returns fold scores and net performance.",
+    **FOLDS,
+)
+def walk_forward(
+    prices, train, test, candidates=None, gap=0, objective="utility", options=None
+):
+    result = research.walk_forward(
+        prices, train, test, _choices(candidates), gap, objective, **_opts(options)
+    )
+    result.pop("returns")
+    return result
+
+
+@_tool(
+    "stress",
+    "Compare base, one bar later, +5 bps, and late +10 bps per side.",
+    prices=PRICE,
+    candidate=SPEC,
+    options=OPTIONS,
+)
+def stress(prices, candidate, options=None):
+    return research.stress(prices, candidate, **_opts(options))
+
+
+@_tool(
+    "book_replay",
+    "Replay delayed integer target inventory on fresh two-sided snapshots. Mark to mid, no forced close.",
+    snapshots=_array(_obj({"bids": LEVELS, "asks": LEVELS}, ["bids", "asks"]), 2048),
+    targets=_array(_obj({"units": INT, "limit": NUM}, ["units"]), 2048),
+    max_units=INT,
+    allow_short=BOOL,
+)
+def book_replay(snapshots, targets, cash, max_units, lag=1, fee_bps=0.0, allow_short=False):
+    result = execution.replay_book(
+        snapshots, targets, cash, max_units, lag, fee_bps, allow_short
+    )
+    equity = result.pop("equity")
+    trades = result.pop("trades")
+    return {
+        **result,
+        "end_equity": equity[-1],
+        "max_drawdown": max(metrics.drawdowns(equity)),
+        "tail": [{k: v for k, v in row.items() if k != "fills"} for row in trades[-10:]],
+    }
+
+
+@_tool(
+    "allocation",
+    "Weights fitted on entire price history for NEXT allocation. Includes risk and variance shares.",
+    prices=MARKET,
+    method=_enum("equal", "inverse_volatility", "min_variance", "risk_parity"),
+)
+def allocation(prices, method="risk_parity", shrinkage=0.1, cap=1.0, periods=1):
+    weights = portfolio.allocate(prices, method, shrinkage, cap)
+    cov = portfolio.covariance(portfolio.asset_returns(prices), shrinkage)
+    risk = portfolio.portfolio_risk(weights, cov, periods)
+    return {
+        "weights": weights,
+        "volatility": risk,
+        "contributions": portfolio.risk_contributions(weights, cov) if risk else None,
+    }
+
+
+@_tool(
+    "portfolio_replay",
+    "Multi-asset rotation, two-column pair, or explicit weight path. Prices and weights are time-major.",
+    prices=MARKET,
+    method=_enum("rotate", "pair", "custom"),
+    targets=MATRIX,
+    params=_obj(
+        {"window": INT, "top": INT, "skip": INT, "long_short": BOOL, "entry": NUM, "exit": NUM}
+    ),
+    options=OPTIONS,
+)
+def portfolio_replay(prices, method="rotate", params=None, targets=None, options=None):
+    params = params or {}
+    if method == "custom":
+        if targets is None or params:
+            raise ValueError("custom requires targets and no params")
+    elif targets is not None:
+        raise ValueError("use method custom for explicit targets")
+    else:
+        fn = portfolio.rotate if method == "rotate" else portfolio.pair_trade
+        targets = fn(prices, **params)
+    trial = replay(prices, targets, **_opts(options))
+    return {"stats": trial["stats"], "latest_target": targets[-1]}
+
+
+_tool(
+    "diagnostics",
+    "Return statistics, lag-1 correlation and path efficiency of prices.",
+    prices=PRICE,
+)(metrics.diagnostics)
+_tool(
+    "performance",
+    "Simple decimal returns. Sample Sharpe, drawdown, loss VaR and CVaR. Risk-free is per bar.",
+    changes=VECTOR,
+)(metrics.performance)
+_tool("bootstrap", "Seeded circular block bootstrap of net simple returns.", changes=VECTOR)(
+    research.bootstrap
+)
+_tool(
+    "book",
+    "Best-first [price, units] sides. Previous is [bid, bid_size, ask, ask_size].",
+    bids=LEVELS,
+    asks=LEVELS,
+    previous=_array(NUM, 4),
+)(execution.book_features)
+_tool(
+    "sweep",
+    "Consume best-first [price, units] levels up to limit. Positive quantity buys, negative sells.",
+    levels=LEVELS,
+    quantity=INT,
+)(execution.sweep)
+_tool(
+    "maker_quote",
+    "Inventory skew with exponential fills. Sigma in price units per square root time. Intensity is decay per price unit.",
+)(execution.maker_quote)
+_tool(
+    "target_order",
+    "Compute signed lot-rounded quantity at touch with cash and unit limits.",
+    position=INT,
+    max_units=INT,
+    allow_short=BOOL,
+)(execution.target_order)
+_tool(
+    "schedule",
+    "Split signed integer quantity proportionally to expected integer volumes.",
+    quantity=INT,
+    volumes=_array(INT, 2048),
+)(execution.schedule)
+_tool(
+    "black_scholes",
+    "European price and Greeks with continuous decimal rate and dividend yield.",
+    kind=_enum("call", "put"),
+)(pricing.black_scholes)
+_tool(
+    "implied_vol",
+    "European implied annual volatility via bisection from premium.",
+    kind=_enum("call", "put"),
+)(pricing.implied_vol)
+_tool(
+    "position_size",
+    "Magnitude from stop risk and two-sided fees, before cash or leverage constraints.",
+)(pricing.position_size)
+_tool("kelly", "Binary fractional Kelly allocation. Payoff is net win per unit lost.")(
+    pricing.kelly
+)
+
+
+def descriptors():
+    return [
+        {
+            "name": name,
+            "description": desc,
+            "inputSchema": schema,
+            "annotations": {
+                "readOnlyHint": True,
+                "destructiveHint": False,
+                "idempotentHint": True,
+                "openWorldHint": False,
+            },
+        }
+        for name, (_, desc, schema) in _REGISTRY.items()
+    ]
+
+
+def _validate(value, schema, path):
+    # Exactly the small JSON Schema subset used above. CSV references have
+    # already been resolved by the caller and must now validate as arrays.
+    if "anyOf" in schema:
+        schema = schema["anyOf"][0]
+    kind = schema["type"]
+    if kind == "object" and isinstance(value, dict):
+        for key in schema["required"]:
+            if key not in value:
+                raise ValueError(path + " needs " + key)
+        for key, item in value.items():
+            field = schema["properties"].get(key, schema["additionalProperties"])
+            if not field:
+                raise ValueError("unknown argument " + path + "." + key)
+            _validate(item, field, path + "." + key)
+        return
+    if kind == "array" and isinstance(value, list) and len(value) <= schema["maxItems"]:
+        for i, item in enumerate(value):
+            _validate(item, schema["items"], "%s[%d]" % (path, i))
+        return
+    if kind == "string" and value in schema["enum"]:
+        return
+    if kind == "boolean" and type(value) is bool:
+        return
+    if kind == "integer" and type(value) is int:
+        return
+    if kind == "number" and type(value) in (int, float) and math.isfinite(value):
+        return
+    raise ValueError("invalid " + kind + " at " + path)
+
+
+def call(name, arguments, columns=None):
+    """Execute a registered calculation with no dynamic imports, code or file access."""
+    if not isinstance(name, str) or name not in _REGISTRY or not isinstance(arguments, dict):
+        raise ValueError("unknown tool or invalid arguments")
+    fn, _, schema = _REGISTRY[name]
+    args = dict(arguments)
+    cols = columns or {}
+    prices = args.get("prices")
+    if isinstance(prices, str) and "prices" in schema["properties"]:
+        keys = prices[1:].split(",")
+        if (
+            not prices.startswith("@")
+            or len(set(keys)) != len(keys)
+            or any(k not in cols for k in keys)
+        ):
+            raise ValueError("use @column from catalog or inline prices")
+        if name in ("allocation", "portfolio_replay"):
+            prices = [list(row) for row in zip(*(cols[k] for k in keys))]
+        elif len(keys) == 1:
+            prices = cols[keys[0]]
+        else:
+            raise ValueError("single column expected")
+        args["prices"] = prices
+    _validate(args, schema, name)
+    n = len(prices or [])
+    if name in ("allocation", "portfolio_replay") and sum(map(len, prices)) > 200000:
+        raise ValueError("limit 200000 matrix entries")
+    if name in ("compare", "walk_forward", "experiment"):
+        folds = 1
+        if name != "compare":
+            if min(args["train"], args["test"]) < 1 or args.get("gap", 0) < 0:
+                raise ValueError("invalid fold sizes")
+            folds = (n - 1 - args["train"] - args.get("gap", 0)) // args["test"]
+        if folds > 32 or n * folds * len(_choices(args.get("candidates"))) > 1000000:
+            raise ValueError("limit 32 folds and 1M price x fold x candidate evaluations")
+    if name == "bootstrap" and len(args["changes"]) * args.get("samples", 200) > 10000000:
+        raise ValueError("limit 10M resampled observations")
+    result = fn(**args)
+    if name == "catalog":
+        result["columns"] = {k: len(v) for k, v in cols.items()}
+    if isinstance(result, list):
+        return {"slices": result}
+    if not isinstance(result, dict):
+        return {"vol": result}
+    return result
