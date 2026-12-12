@@ -1,6 +1,6 @@
 # CLI and MCP reference
 
-[한국어](tools.ko.md) · [Setup](../README.md) · [All 89 argument objects](../examples/calls.json) · [Implementation](../apthq/tools.py)
+[한국어](tools.ko.md) · [Setup](../README.md) · [All 90 argument objects](../examples/calls.json) · [Implementation](../apthq/tools.py)
 
 ## Try one request
 
@@ -84,6 +84,7 @@ The first column can also be `Gmt time` or `datetime`. For day-first dates add `
 | [`inventory_policy`](decision.en.md) | Best initial action and full finite-horizon inventory table |
 | [`implementation_shortfall`](costs.en.md) · [`cumulative_impact`](costs.en.md) | Parent orders, opportunity cost and split-invariant impact within one liquidity bucket |
 | [`book_forecast`](making.en.md) · [`competing_events`](making.en.md) | Conditional mid changes and censored first-event incidence |
+| [`micro_price`](making.en.md) | Mid adjustments by spread and imbalance state (Stoikov micro-price), estimated in sample |
 | [`option_chain_checks`](derivatives.en.md) | Check a single European call expiry and optional put parity |
 | [`cvar_check`](portfolio.en.md) | Fractional historical tails versus the fixed-portfolio CVaR objective |
 | [`loss_table`](forecast-comparison.en.md) · [`sum_sharpe`](forecast-comparison.en.md) | Matched forecast losses with HAC and serial covariance of arithmetic sums |

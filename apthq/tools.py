@@ -542,6 +542,17 @@ _tool(
     quote_size=INT,
 )(execution.quote_plan)
 _tool(
+    "micro_price",
+    "Stoikov micro-price adjustments to the mid by spread and imbalance bin, estimated in sample.",
+    quotes=_array(
+        _obj(
+            {"bid": NUM, "ask": NUM, "bid_size": INT, "ask_size": INT},
+            ["bid", "ask", "bid_size", "ask_size"],
+        ),
+        2048,
+    ),
+)(making.micro_price)
+_tool(
     "sweep",
     "Consume best-first [price, units] levels up to limit. Positive quantity buys, negative sells.",
     levels=LEVELS,
@@ -1362,7 +1373,7 @@ GROUPS = {
     "research": "diagnostics snapshot signals backtest compare walk_forward experiment stress bootstrap performance adjust_pvalues probabilistic_sharpe deflated_sharpe sharpe_inference pbo audit null_search as_of hac_mean learning_test test_budget sum_sharpe loss_table".split(),
     "portfolio": "allocation portfolio_replay position_size alpha_replay factor_report neutralize factor_experiment estimate_covariance allocation_report compare_allocations cvar_check".split(),
     "series": "volatility_test arima_forecast ou_fit ou_path technicals range_volatility atr_trailing volume_filter arima_test ou_sensitivity engle_granger pairs_lab cusum pair_alarm".split(),
-    "execution": "book fair_value quote_plan book_replay passive_replay hedge_order sweep maker_quote target_order schedule trade_cost order_ledger post_only_quote quote_calibration execution_schedule implementation_shortfall cumulative_impact book_forecast competing_events".split(),
+    "execution": "book fair_value quote_plan micro_price book_replay passive_replay hedge_order sweep maker_quote target_order schedule trade_cost order_ledger post_only_quote quote_calibration execution_schedule implementation_shortfall cumulative_impact book_forecast competing_events".split(),
     "probability": "kelly bayes beta_predictive game_edge optimal_stopping bayesian_stopping calibration probability_validation inventory_policy".split(),
     "pricing": "black_scholes implied_vol monte_carlo put_call_parity delta_hedge bond_metrics vasicek_discount iv_diagnostics greek_check crr_price asian_option option_chain_checks".split(),
 }

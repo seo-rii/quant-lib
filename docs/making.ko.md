@@ -130,6 +130,30 @@ assert abs(models["conditional"]["net"] + 6.041) < 1e-10
 
 평균절대오차는 모든 시점에서 계산합니다. 방향 정확도는 변화량 예측이 0이 아닌 경우 중 방향이 맞은 비율이며 이때 실제 가격이 그대로면 오답입니다. 방향이 있으면 i + lag에 1개를 거래하고 i + lag + horizon에 청산합니다. 매수는 매도 1호가, 매도는 매수 1호가에서 체결하고 양쪽에 `fee_bps`를 적용합니다. 기간이 겹치는 거래도 자본·보유 한도 없이 독립적으로 진단합니다. 예제에서 조건부 예측은 두 방향을 모두 맞히지만 지연 체결한 왕복 거래 두 번에서 6과 수수료 0.041만큼 손실이 발생합니다. 이 작은 예제는 체결 시점과 스프레드 비용을 확인하는 용도입니다.
 
+## 마이크로프라이스 보정표
+
+```python
+import random
+
+from apthq.making import micro_price
+
+rng = random.Random(4)
+bid, quotes = 1000, []
+for _ in range(4000):
+    x, y = rng.randrange(1, 40), rng.randrange(1, 40)
+    quotes.append({"bid": bid, "ask": bid + 1, "bid_size": x, "ask_size": y})
+    if rng.random() < 0.3:
+        bid += 1 if rng.random() < x / (x + y) else -1
+table = micro_price(quotes)
+low, high = table["states"][0], table["states"][-1]
+assert low["adjustment"] < 0 < high["adjustment"]
+assert abs(low["adjustment"] + high["adjustment"]) < 1e-9
+```
+
+`micro_price(quotes, tick=1, bins=5, max_spread=3, terms=6)`는 `book_forecast`와 같은 형식의 최우선 호가 2~10,000개를 받습니다(도구는 2,048개). 상태는 (스프레드 틱 수, 매수 잔량 비중 x/(x+y)의 구간 번호)입니다. 스프레드가 `max_spread` 틱을 넘는 관측이 낀 전이는 버립니다. 중간가가 그대로인 전이 Q, 중간가가 바뀐 전이 R₂, 바뀐 크기의 기댓값 R₁K를 세어 G₁ = (I − Q)⁻¹R₁K, B = (I − Q)⁻¹R₂를 풀고 `adjustment` = G₁ + BG₁ + … 를 `terms`개 항까지 더합니다. `first_adjustment`는 G₁, `last_term`은 마지막 항의 최대 절댓값이므로 0에 가까우면 수렴한 것입니다. 모든 전이를 구간 번호를 뒤집고 부호를 바꾼 전이와 함께 세므로 보정값은 구간 i와 bins − 1 − i에서 부호만 다릅니다. 중간가에 `adjustment`를 더해 씁니다.
+
+표본 전체로 추정한 표이므로 같은 구간의 성과로 평가하면 낙관적입니다. 앞 구간에서 추정해 뒤 구간에 적용하거나 `book_forecast`의 표본 외 비교를 함께 보세요. [Stoikov (2018)](https://ideas.repec.org/a/taf/quantf/v18y2018i12p1959-1966.html)는 이 추정량이 중간가와 잔량 가중 중간가보다 단기 가격을 잘 예측한다고 보고했지만 초록만 확인했고 논문의 표는 재현하지 않았습니다. 관측이 적은 상태의 값은 잡음이 크니 `count`를 확인하세요. 한 번도 중간가 변화로 이어지지 않는 상태가 있으면 오류를 냅니다.
+
 ## 최초 사건별 발생 확률 추정
 
 ```python

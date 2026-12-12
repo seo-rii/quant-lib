@@ -1,6 +1,6 @@
 # CLI와 MCP 도구 목록
 
-[English](tools.en.md) · [환경 설정](../README.ko.md) · [89개 도구 입력 예제](../examples/calls.json) · [구현](../apthq/tools.py)
+[English](tools.en.md) · [환경 설정](../README.ko.md) · [90개 도구 입력 예제](../examples/calls.json) · [구현](../apthq/tools.py)
 
 ## 직접 호출하기
 
@@ -84,6 +84,7 @@ python3 -m apthq call experiment @examples/experiment.json --csv examples/market
 | [`inventory_policy`](decision.ko.md) | 유한기간 재고별 최적 행동과 가치표 |
 | [`implementation_shortfall`](costs.ko.md) · [`cumulative_impact`](costs.ko.md) | 부모 주문별 기회비용과 같은 유동성 구간의 분할 불변 충격 |
 | [`book_forecast`](making.ko.md) · [`competing_events`](making.ko.md) | 조건부 중간가 변화와 검열을 반영한 최초 사건 누적확률 |
+| [`micro_price`](making.ko.md) | 스프레드·잔량 불균형 상태별 중간가 보정값(Stoikov 마이크로프라이스), 표본 내 추정 |
 | [`option_chain_checks`](derivatives.ko.md) | 단일 만기 유럽형 콜과 선택적 풋콜 등가 검산 |
 | [`cvar_check`](portfolio.ko.md) | 부분 꼬리 질량과 고정 배분 CVaR 목적식 대조 |
 | [`loss_table`](forecast-comparison.ko.md) · [`sum_sharpe`](forecast-comparison.ko.md) | 시점별 대응 손실·HAC와 산술 합의 시계열 공분산 |

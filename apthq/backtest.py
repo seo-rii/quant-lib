@@ -141,7 +141,7 @@ def replay(
                 # The trim pays its own cost, so repeat until that is absorbed.
                 paid = 0.0
                 for _ in range(8):
-                    keep = gross_limit * (1 - paid) / held
+                    keep = max(0.0, gross_limit * (1 - paid) / held)
                     goal = [x * keep for x in before]
                     trade = held * (1 - keep)
                     paid = trade * (slippage_bps / 10000) + sum(

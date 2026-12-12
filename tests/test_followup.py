@@ -10,7 +10,7 @@ from apthq.autoreg import arima_forecast
 from apthq.backtest import replay
 from apthq.execution import quote_plan
 from apthq.forecast import spa
-from apthq.making import passive_replay
+from apthq.making import micro_price, passive_replay
 from apthq.pairs import kalman_filter, kalman_smoother, pair_path, pairs_lab, synthetic_pair
 from apthq.tools import call
 
@@ -188,6 +188,46 @@ class Followup(unittest.TestCase):
         mirror = quote_plan([[10002, 5], [10000, 10]], [[10010, 5]], 10000, 45, 50, clear=20)
         rows = [(o["kind"], o["side"], o["price"], o["quantity"]) for o in mirror["orders"]]
         self.assertEqual(rows[:2], [("take", "sell", 10002, 5), ("clear", "sell", 10000, 10)])
+
+    def test_micro_price_recovers_imbalance_drift(self):
+        rng = random.Random(4)
+        bid, quotes = 1000, []
+        for _ in range(10000):
+            x, y = rng.randrange(1, 40), rng.randrange(1, 40)
+            quotes.append({"bid": bid, "ask": bid + 1, "bid_size": x, "ask_size": y})
+            if rng.random() < 0.3:
+                bid += 1 if rng.random() < x / (x + y) else -1
+        table = micro_price(quotes)
+        values = [row["adjustment"] for row in table["states"]]
+        self.assertEqual([row["bin"] for row in table["states"]], [0, 1, 2, 3, 4])
+        self.assertEqual(values, sorted(values))
+        for low, high in zip(values, reversed(values)):
+            self.assertAlmostEqual(low, -high)
+        # The mid moves with probability 0.3, up with the bid share of size.
+        # The top bin holds shares of 0.8 and more, so its drift is near 0.3 * 0.76.
+        self.assertAlmostEqual(values[-1], 0.3 * 0.76, delta=0.02)
+        self.assertLess(table["last_term"], 1e-6)
+        self.assertEqual(table["transitions"], 9999)
+        scaled = [dict(q, bid=q["bid"] / 4, ask=q["ask"] / 4) for q in quotes[:2000]]
+        whole = micro_price(quotes[:2000])["states"]
+        for a, b in zip(micro_price(scaled, tick=0.25)["states"], whole):
+            self.assertAlmostEqual(a["adjustment"] * 4, b["adjustment"])
+        # One state that always steps up one tick, and its mirror.
+        up = [{"bid": 10 + i, "ask": 11 + i, "bid_size": 9, "ask_size": 1} for i in range(6)]
+        steps = micro_price(up, bins=2, terms=1)["states"]
+        self.assertEqual([row["adjustment"] for row in steps], [-1.0, 1.0])
+        frozen = [{"bid": 10, "ask": 11, "bid_size": 5, "ask_size": 5}] * 5
+        wide = [{"bid": 10 + i, "ask": 15 + i, "bid_size": 5, "ask_size": 5} for i in range(5)]
+        for bad in (
+            frozen,
+            wide,
+            quotes[:1],
+            [{"bid": 2, "ask": 1, "bid_size": 1, "ask_size": 1}] * 3,
+        ):
+            with self.assertRaises(ValueError):
+                micro_price(bad)
+        with self.assertRaises(ValueError):
+            micro_price(quotes[:50], bins=21)
 
     def test_spa_reports_expected_blocks(self):
         rng = random.Random(1)

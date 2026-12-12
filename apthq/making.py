@@ -1,5 +1,8 @@
 """Passive price-time replay. Local reading: Quant chapter 15,
 Order book and market making, sections 6–8. Original implementation.
+micro_price follows the recursion of Stoikov (2018), located by web search (abstract
+only, the paper's tables were not reproduced):
+https://ideas.repec.org/a/taf/quantf/v18y2018i12p1959-1966.html
 """
 
 import math
@@ -580,4 +583,100 @@ def competing_events(observations, horizon, cost_per_fill=0.0, cost_per_order=0.
         "observed_markouts": len(markouts),
         "missing_markouts": missing,
         "expected_value": expected,
+    }
+
+
+def micro_price(quotes, tick=1.0, bins=5, max_spread=3, terms=6):
+    """Expected mid drift by spread and top-of-book imbalance bin, Stoikov recursion.
+
+    Add `adjustment` to the mid. It sums `terms` rounds of the expected next mid
+    change, each started from the state reached after the previous change. Every
+    transition is also counted mirrored, so the estimate is antisymmetric.
+    This is an in-sample table. Judge it out of sample with book_forecast.
+    """
+    if not isinstance(quotes, (tuple, list)) or not 2 <= len(quotes) <= 10000:
+        raise ValueError("supply 2..10000 chronological best quotes")
+    for size in (bins, max_spread, terms):
+        _market_units(size)
+    if bins > 20 or max_spread > 10 or terms > 64 or _numbers([tick])[0] <= 0:
+        raise ValueError("limit bins to 20, max_spread to 10, terms to 64, positive tick")
+    quantum = Fraction(str(tick))
+    seen = []
+    for row in quotes:
+        if not isinstance(row, dict) or row.keys() != {"bid", "ask", "bid_size", "ask_size"}:
+            raise ValueError("need bid, ask, bid_size and ask_size")
+        bid, ask = _numbers([row["bid"], row["ask"]])
+        b, a = Fraction(str(bid)) / quantum, Fraction(str(ask)) / quantum
+        if b <= 0 or b >= a or b.denominator != 1 or a.denominator != 1:
+            raise ValueError("need a positive uncrossed book on the tick grid")
+        x, y = _market_units(row["bid_size"]), _market_units(row["ask_size"])
+        spread = int(a - b)
+        # Mids are kept in half ticks. The mirrored state reflects the bin index.
+        share = x * bins // (x + y)
+        seen.append((int(a + b), (spread, share), (spread, bins - 1 - share)))
+    size = bins * max_spread
+
+    def slot(state):
+        return (state[0] - 1) * bins + state[1]
+
+    stay = [[0] * size for _ in range(size)]
+    jump = [[0] * size for _ in range(size)]
+    drift = [0] * size
+    visits = [0] * size
+    for (m0, s0, r0), (m1, s1, r1) in zip(seen, seen[1:]):
+        if s0[0] > max_spread or s1[0] > max_spread:
+            continue
+        for start, end, move in ((s0, s1, m1 - m0), (r0, r1, m0 - m1)):
+            i, j = slot(start), slot(end)
+            visits[i] += 1
+            if move:
+                jump[i][j] += 1
+                drift[i] += move
+            else:
+                stay[i][j] += 1
+    if not any(drift):
+        raise ValueError("the mid never changes within max_spread")
+    live = [i for i in range(size) if visits[i]]
+    order = {i: k for k, i in enumerate(live)}
+    n = len(live)
+    # Solve (I - Q) [G1 | B] = [R1 K | R2] over the visited states.
+    system = []
+    for i in live:
+        row = [(i == j) - stay[i][j] / visits[i] for j in live]
+        row += [drift[i] / visits[i]] + [jump[i][j] / visits[i] for j in live]
+        system.append(row)
+    for col in range(n):
+        pivot = max(range(col, n), key=lambda r: abs(system[r][col]))
+        if abs(system[pivot][col]) < 1e-12:
+            raise ValueError("some visited state never reaches a mid change")
+        system[col], system[pivot] = system[pivot], system[col]
+        scale = system[col][col]
+        system[col] = [v / scale for v in system[col]]
+        for r in range(n):
+            if r != col and system[r][col]:
+                f = system[r][col]
+                system[r] = [v - f * w for v, w in zip(system[r], system[col])]
+    first = [row[n] for row in system]
+    carry = [row[n + 1 :] for row in system]
+    total, term = list(first), list(first)
+    for _ in range(terms - 1):
+        term = [math.fsum(b * t for b, t in zip(row, term)) for row in carry]
+        total = [a + b for a, b in zip(total, term)]
+    half = float(quantum) / 2
+    _numbers(total)
+    return {
+        "states": [
+            {
+                "spread_ticks": i // bins + 1,
+                "bin": i % bins,
+                "count": visits[i],
+                "first_adjustment": first[order[i]] * half,
+                "adjustment": total[order[i]] * half,
+            }
+            for i in live
+        ],
+        "bins": bins,
+        "terms": terms,
+        "last_term": max(abs(v) for v in term) * half,
+        "transitions": sum(visits) // 2,
     }

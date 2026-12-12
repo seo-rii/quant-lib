@@ -87,5 +87,6 @@
   "sharpe_inference": {"changes": [0.01, -0.02, 0.04, -0.01, 0.02, 0.01, 0.03, -0.01], "lags": 1},
   "range_volatility": {"open": [10, 11, 12, 13, 14, 13], "high": [11, 12, 13, 14, 15, 14], "low": [9, 10, 11, 12, 13, 12], "close": [10.5, 11.5, 12.5, 13.5, 13.5, 12.5], "window": 3},
   "fair_value": {"bids": [[9998, 3], [9996, 25]], "asks": [[10002, 4], [10004, 25]], "min_units": 10},
-  "quote_plan": {"bids": [[10001, 5], [9996, 25]], "asks": [[10004, 25]], "fair": 10000, "position": 45, "limit": 50, "clear": 20}
+  "quote_plan": {"bids": [[10001, 5], [9996, 25]], "asks": [[10004, 25]], "fair": 10000, "position": 45, "limit": 50, "clear": 20},
+  "micro_price": {"quotes":[{"bid":99,"ask":100,"bid_size":9,"ask_size":1},{"bid":100,"ask":101,"bid_size":5,"ask_size":5},{"bid":100,"ask":101,"bid_size":1,"ask_size":9},{"bid":99,"ask":100,"bid_size":5,"ask_size":5},{"bid":99,"ask":100,"bid_size":8,"ask_size":2},{"bid":100,"ask":101,"bid_size":4,"ask_size":6}],"bins":3}
 }

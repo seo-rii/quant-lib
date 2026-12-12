@@ -110,7 +110,7 @@ def _ar_model(values, p, d, q):
     if q:
         # The first-stage AR must lengthen with the sample, or a strong MA root is
         # truncated and its coefficient shrinks. The caps keep the regression feasible.
-        n = len(data)
+        n = max(len(data), 1)
         long = min(round(10 * math.log10(n)), n // 4, math.isqrt(5000000 // n))
         preliminary = _ar_regress(data, max(5, p + q + 2, long))
         model = _ar_regress(data, p, preliminary["residuals"], q)
