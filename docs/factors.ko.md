@@ -70,3 +70,25 @@ print(factor_experiment(p, s, holding=2, cap=0.25, options={"fee_bps": 2})["stat
 `neutralize`는 유효한 그룹 평균을 뺀 후 그룹 내 스타일을 재직교화 QR로 제거합니다. 특이한 설계는 거부합니다. `factor_experiment`에는 시점별 그룹·스타일·선택적 베타를 넣습니다. 당시 알고 있던 노출만 쓰세요. H개 진입 시점에 균등 배분해 예열 중 일부는 현금입니다. 종목 상한에 맞춰 비중을 일괄 축소하고 지연과 [비용](costs.ko.md)을 적용합니다. 매수 전용 제한은 중립성을 바꿉니다. 결측 점수는 새 진입에서 제외하고 기존 비중은 만기까지 둡니다. 전량 거래를 가정하므로 거래정지는 별도 주문 시뮬레이터에서 처리하세요. 평균 순위 변화는 공통 종목만 사용합니다. 순위가 같아도 비중 변동·청산·비용 때문에 회전율은 달라집니다. 총노출·순노출·베타·정규화 비중 제곱합은 실제 보유 비중으로 구합니다.
 
 [정수 체결 예제](../examples/factor_trade.py)는 점수 3,1,2로 자본의 절반을 A에 배정합니다. 자본 1,000, 중간가 100, 호가 99/101에서 5개 주문 후 101에 3개 체결됩니다. 2개 취소 후 수수료 .303을 내고 104로 평가하면 순손익은 8.697입니다. 스프레드를 다시 차감하지 않습니다.
+
+### 반올림 오차로 주문이 생기는 경우
+
+`neutralize`에 `details=True`를 주면 `residuals`, 유효 관측 수, 스타일 행렬의 순위, 상태와 L2 노름을 반환합니다. 결측 점수의 위치는 유지합니다. 각 그룹에서 최솟값과의 차이를 구한 뒤 정밀 합산으로 평균을 빼므로 큰 기준값을 포함한 평균을 직접 뺄 때 생기는 오차를 줄입니다. 직교정규 기저로 스타일 성분을 두 번 제거합니다. [Python의 합산과 부동소수점 간격](https://docs.python.org/3/library/math.html#math.ulp)을 참고하세요.
+
+`original_norm`은 유효 입력, `centered_norm`은 그룹 평균 제거 후의 크기입니다. `residual_norm`은 투영 후 **0으로 바꾸기 전** 잔차의 크기입니다. 입력값별 부동소수점 간격의 L2 노름을 두 배 한 값과 `centered_norm`의 10⁻¹²배 중 큰 값을 허용오차로 사용합니다. 점수 단위에 고정된 하한은 두지 않습니다. 수치상 차이가 없는 행은 `flat`, 잔차가 허용오차 이하면 `explained`, 유효값이 없으면 `missing`, 사용 가능한 신호는 `ok`입니다. 스타일 행렬의 순위가 부족하면 오류가 발생합니다.
+
+```python
+from apthq.alpha import factor_experiment
+from apthq.inference import neutralize
+
+x, styles = [1, 2, 3], [[1], [2], [3]]
+fit = neutralize(x, styles=styles, details=True)
+assert fit["status"] == "explained"
+assert fit["residual_norm"] <= fit["tolerance"]
+trial = factor_experiment(
+    [[100] * 3] * 3, [x] * 3, styles=[styles] * 3, options={"lag": 0, "fee_bps": 2}
+)
+assert trial["stats"]["turnover"] == trial["stats"]["trading_cost"] == 0
+```
+
+`factor_experiment`의 `neutralization`에서 상태별 횟수와 최신 진단, 이번에 **새로 편입할** 비중을 확인할 수 있습니다. 신규 비중이 0이라도 아직 보유 기간이 끝나지 않은 이전 비중은 `latest_target`에 남습니다. 기존 보유분을 청산할 때는 비용이 발생할 수 있습니다.

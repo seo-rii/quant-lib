@@ -70,3 +70,25 @@ For [Newey–West](https://www.nber.org/papers/t0055), set z to deviations from 
 `neutralize` removes available group means then projects out within-group styles by reorthogonalized QR, rejecting singular designs. `factor_experiment` takes time-indexed groups, styles and optional betas. Supply only contemporaneously available exposures. Holding H equally funded cohorts leaves cash during warm-up. Scale all positions to the per-name cap, then apply the lag and [costs](costs.en.md). Long-only clipping changes neutrality. Missing scores block new allocations, existing sleeves run off. This assumes every trade can execute. For halts use an explicit order simulator. The mean rank change uses the common names. Drift, terminal exits and fees affect realized turnover even if ranks stay unchanged. Net, gross, beta and squared normalized concentration describe executed positions.
 
 [Integer trace](../examples/factor_trade.py) converts scores 3,1,2 into half capital in A. With 1,000 cash and mid 100, bid/ask 99/101, request 5 and fill 3 at 101. Cancel two, pay .303, mark at 104. Net P&L is 8.697 with no additional spread charge.
+
+### Distinguish roundoff from a new trade
+
+Pass `details=True` to `neutralize` for `residuals`, available count, style rank, status and L2 norms. The location of each missing score is preserved. Each group's minimum anchors its differences before compensated mean subtraction. This avoids subtracting a rounded, large group mean directly. Styles are projected out twice using an orthonormal basis. See [Python summation and floating-point spacing](https://docs.python.org/3/library/math.html#math.ulp).
+
+`original_norm` measures the available input. `centered_norm` follows group demeaning. `residual_norm` is measured after projection **before** zeroing. The cutoff is the larger of twice the L2 norm of the input floating-point spacings and 10⁻¹² times `centered_norm`. There is no fixed minimum score in currency units. Numerically flat rows are `flat`, negligible residuals are `explained`, empty rows are `missing` and usable signals are `ok`. A rank-deficient design raises an error.
+
+```python
+from apthq.alpha import factor_experiment
+from apthq.inference import neutralize
+
+x, styles = [1, 2, 3], [[1], [2], [3]]
+fit = neutralize(x, styles=styles, details=True)
+assert fit["status"] == "explained"
+assert fit["residual_norm"] <= fit["tolerance"]
+trial = factor_experiment(
+    [[100] * 3] * 3, [x] * 3, styles=[styles] * 3, options={"lag": 0, "fee_bps": 2}
+)
+assert trial["stats"]["turnover"] == trial["stats"]["trading_cost"] == 0
+```
+
+`factor_experiment` reports status counts, the latest diagnostic and the latest **new** sleeve under `neutralization`. A zero new sleeve leaves unexpired cohorts in the combined `latest_target`. Exiting an older holding can still incur costs.

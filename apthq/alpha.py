@@ -9,7 +9,7 @@ from statistics import fmean
 from .backtest import replay
 from .factors import ranks
 from .indicators import RollingStats
-from .inference import neutralize
+from .inference import _neutral_project, neutralize
 from .portfolio import _pf_float, _pf_matrix
 
 
@@ -140,27 +140,34 @@ def formula(prices, expression, volume=None):
     return [list(row) for row in visit(tree.body)]
 
 
-def factor_weights(scores, gross=1.0, long_only=False):
-    """Demean available scores, normalize gross. Long-only keeps the positive deviations."""
-    if _pf_float(gross) < 0 or type(long_only) is not bool:
-        raise ValueError("invalid gross or long_only")
+def _alpha_gross(row, gross, long_only):
+    weights = [0.0 if x is None else x for x in row]
+    if long_only:
+        weights = [max(0.0, x) for x in weights]
+    scale = max(map(abs, weights))
+    if not scale:
+        return [0.0] * len(row)
+    units = [x / scale for x in weights]
+    denom = math.fsum(map(abs, units))
+    return [x / denom * gross for x in units]
+
+
+def factor_weights(scores, gross=1.0, long_only=False, details=False):
+    """Demean available scores. Preserve cash for numerically flat rows."""
+    if _pf_float(gross) < 0 or type(long_only) is not bool or type(details) is not bool:
+        raise ValueError("invalid gross, long_only or details")
     width = len(scores[0]) if scores else 0
     if width < 2:
         raise ValueError("need at least two assets")
-    out = []
+    out, diagnostics = [], []
     for row in scores:
         if len(row) != width:
             raise ValueError("inconsistent widths")
-        valid = [_pf_float(x) for x in row if x is not None]
-        center = fmean(valid) if valid else 0
-        weights = [0.0 if x is None else x - center for x in row]
-        if valid and min(valid) == max(valid):
-            weights = [0.0] * width
-        if long_only:
-            weights = [max(x, 0.0) for x in weights]
-        denom = math.fsum(map(abs, weights))
-        out.append([x / denom * gross if denom else 0.0 for x in weights])
-    return out
+        residuals, info = _neutral_project(row)
+        out.append(_alpha_gross(residuals, gross, long_only))
+        if details:
+            diagnostics.append(info)
+    return {"weights": out, "diagnostics": diagnostics} if details else out
 
 
 def factor_experiment(
@@ -180,21 +187,35 @@ def factor_experiment(
         if len(betas[0]) != m:
             raise ValueError("beta panel width mismatch")
     opts = options or {}
-    adjusted = [
-        neutralize(
-            row, None if groups is None else groups[t], None if styles is None else styles[t]
+    gross = _pf_float(opts.get("gross_limit", 1.0))
+    long_only = opts.get("long_only", False)
+    if m < 2 or gross < 0 or type(long_only) is not bool:
+        raise ValueError("check asset count, gross_limit and long_only")
+    adjusted, sleeves, counts = [], [], {}
+    for t, row in enumerate(scores):
+        info = neutralize(
+            row,
+            None if groups is None else groups[t],
+            None if styles is None else styles[t],
+            details=True,
         )
-        for t, row in enumerate(scores)
-    ]
-    sleeves = factor_weights(
-        adjusted, opts.get("gross_limit", 1.0), opts.get("long_only", False)
-    )
+        residuals = info.pop("residuals")
+        adjusted.append(residuals)
+        sleeves.append(_alpha_gross(residuals, gross, long_only))
+        status = info["status"]
+        counts[status] = counts.get(status, 0) + 1
     path = []
     total = [0.0] * m
     moves = []
+    active = 0
     for t, row in enumerate(sleeves):
+        active += int(any(row))
+        if t >= holding:
+            active -= int(any(sleeves[t - holding]))
         for j, x in enumerate(row):
             total[j] += x - (sleeves[t - holding][j] if t >= holding else 0.0)
+        if active == 0:
+            total = [0.0] * m
         nominal = [x / holding for x in total]
         # Uniform scaling retains neutrality. Excess capital stays in cash.
         scale = cap / max(cap, max(map(abs, nominal)))
@@ -215,6 +236,7 @@ def factor_experiment(
     return {
         "stats": trial["stats"],
         "latest_target": path[-1],
+        "neutralization": {"counts": counts, "latest": info, "latest_sleeve": sleeves[-1]},
         "mean_rank_change": fmean(moves) if moves else None,
         "mean_gross": fmean(math.fsum(map(abs, r)) for r in weights),
         "mean_net": fmean(math.fsum(r) for r in weights),

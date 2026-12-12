@@ -31,3 +31,7 @@ The example favors laggards over the previous five bars. Each row ranks two asse
 - Only these operations are interpreted. No arbitrary calls, indexing or imports. At most 256 ASCII characters, 96 syntax nodes, depth 16, 200,000 cells, and 6M nodes × cells. The [factor report](factors.en.md) has separate limits.
 
 `factor_weights` subtracts the available cross-sectional mean, clips negatives in long-only mode, and scales absolute weights to gross. Unavailable assets and constant rows have zero weights. `alpha_replay` uses `options.gross_limit` as budget and shares lag (default one) between diagnostics and replay. Only replay charges costs and applies the trading band. Returned scores and targets are the last `tail` rows (1–100). Forward labels are diagnostics and must stay out of the formula.
+
+### Inspect a zero allocation
+
+`factor_weights([[0.3, 0.1 + 0.2]], details=True)` returns `weights` equal to `[[0.0, 0.0]]` and a `flat` row in `diagnostics`. The difference is only roundoff. In contrast, `factor_weights([[1e-20, 2e-20]])` retains the genuine difference and produces `[[-0.5, 0.5]]`. The [neutralization diagnostics](factors.en.md) explain the relative tolerance, masks and existing holdings.

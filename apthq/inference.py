@@ -54,39 +54,46 @@ def hac_mean(values, lags=0, confidence=0.95, benchmark=None):
     return dict(out, status="ok", se=se, interval=[mean - margin, mean + margin])
 
 
-def neutralize(scores, groups=None, styles=None):
-    """One cross-section. Remove group means and then style exposures via QR."""
-    n = len(scores)
-    if not 1 <= n <= 2048:
-        raise ValueError("use 1..2048 assets")
-    if groups is None:
-        groups = [0] * n
-    if styles is None:
-        styles = [[] for _ in scores]
-    if (
-        len(groups) != n
-        or len(styles) != n
-        or any(len(r) != len(styles[0]) for r in styles)
-        or len(styles[0]) > 16
-    ):
-        raise ValueError("align groups and a rectangular asset by style matrix")
+def _neutral_center(values, partitions):
+    """Subtract group means in local coordinates before restoring the row layout."""
+    result = [0.0] * len(values)
+    for indices in partitions:
+        # A deterministic anchor keeps a large common offset out of the sum.
+        group = _numbers([values[i] for i in indices])
+        anchor = min(group)
+        shifted = [x - anchor for x in group]
+        try:
+            mean = math.fsum(shifted) / len(group)
+        except OverflowError as exc:
+            raise ValueError("rescale large score or exposure values") from exc
+        if not math.isfinite(mean):
+            raise ValueError("rescale large score or exposure values")
+        for i, x in zip(indices, shifted):
+            result[i] = x - mean
+        correction = math.fsum(result[i] for i in indices) / len(indices)
+        for i in indices:
+            result[i] -= correction
+    return result
+
+
+def _neutral_project(scores, groups=None, styles=None):
     keep = [i for i, x in enumerate(scores) if x is not None]
-    if not keep:
-        return list(scores)
     by_group = {}
     for i in keep:
-        by_group.setdefault(groups[i], []).append(i)
-    if len(styles[0]) and len(keep) <= len(by_group) + len(styles[0]):
+        by_group.setdefault(groups[i] if groups is not None else 0, []).append(i)
+    partitions = list(by_group.values())
+    dim = len(styles[0]) if styles is not None else 0
+    if dim and keep and len(keep) <= len(partitions) + dim:
         raise ValueError("insufficient residual degrees of freedom")
-
-    def within(row):
-        result = [0.0] * n
-        for indices in by_group.values():
-            avg = fmean(_numbers([row[i] for i in indices]))
-            for i in indices:
-                result[i] = row[i] - avg
-        return result
-
+    centered = _neutral_center(scores, partitions)
+    norm = math.hypot(*centered)
+    original = math.hypot(*(scores[i] for i in keep))
+    if not math.isfinite(original):
+        raise ValueError("score norm overflow")
+    # Account for input quantization separately from QR roundoff. No constant
+    # floor in score units, so rescaling a small genuine signal preserves it.
+    rounding = 2 * math.hypot(*(math.ulp(scores[i]) for i in keep))
+    tolerance = max(rounding, 1e-12 * norm)
     basis = []
 
     def remove(row):
@@ -96,13 +103,51 @@ def neutralize(scores, groups=None, styles=None):
                 row = [x - dot * y for x, y in zip(row, vector)]
         return row
 
-    for col in zip(*styles):
-        x = within(col)
-        scale = math.hypot(*x)
-        y = remove(x)
-        size = math.hypot(*y)
-        if size <= scale * 1e-10:
-            raise ValueError("rank-deficient style matrix after group demeaning")
-        basis.append([v / size for v in y])
-    residual = remove(within(scores))
-    return [None if x is None else residual[i] for i, x in enumerate(scores)]
+    if dim and keep:
+        for col in zip(*styles):
+            x = _neutral_center(col, partitions)
+            scale = math.hypot(*x)
+            y = remove(x)
+            size = math.hypot(*y)
+            noise = 2 * math.hypot(*(math.ulp(col[i]) for i in keep))
+            if not math.isfinite(size) or size <= max(scale * 1e-10, noise):
+                raise ValueError("rank-deficient style matrix after group demeaning")
+            basis.append([v / size for v in y])
+    residual = remove(centered)
+    size = math.hypot(*residual)
+    status = "ok"
+    if not keep:
+        status = "missing"
+    elif norm <= tolerance:
+        status = "flat"
+    elif size <= tolerance:
+        status = "explained"
+    if status != "ok":
+        residual = [0.0] * len(scores)
+    return [None if x is None else residual[i] for i, x in enumerate(scores)], {
+        "nobs": len(keep),
+        "status": status,
+        "original_norm": original,
+        "centered_norm": norm,
+        "residual_norm": size,
+        "tolerance": tolerance,
+        "style_rank": len(basis),
+    }
+
+
+def neutralize(scores, groups=None, styles=None, details=False):
+    """Demean by group and remove styles. Optionally include pre-threshold norms."""
+    n = len(scores)
+    if not 1 <= n <= 2048 or type(details) is not bool:
+        raise ValueError("use 1..2048 assets and a boolean details flag")
+    if groups is not None and len(groups) != n:
+        raise ValueError("align group labels with assets")
+    if styles is not None and (
+        len(styles) != n
+        or any(not isinstance(r, (list, tuple)) for r in styles)
+        or any(len(r) != len(styles[0]) for r in styles)
+        or len(styles[0]) > 16
+    ):
+        raise ValueError("align a rectangular asset by style matrix of width <= 16")
+    residuals, info = _neutral_project(scores, groups, styles)
+    return {"residuals": residuals, **info} if details else residuals
