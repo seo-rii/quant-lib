@@ -8,9 +8,15 @@
 from apthq.learning import chronological_folds, learning_path, learning_test
 
 times = list(range(10))
-events = dict(times=times, label_start=list(range(1, 11)),
-              label_end=list(range(2, 12)), label_available_at=list(range(2, 12)),
-              train=6, test=2, warmup=1)
+events = dict(
+    times=times,
+    label_start=list(range(1, 11)),
+    label_end=list(range(2, 12)),
+    label_available_at=list(range(2, 12)),
+    train=6,
+    test=2,
+    warmup=1,
+)
 folds = chronological_folds(**events)
 assert folds[0]["train"] == [1, 2, 3]
 assert folds[0]["validation"] == [6, 7]
@@ -64,7 +70,7 @@ assert moments.count == 1 and later.mean == 4
 
 - 매 분할의 최종 학습 행만 사용해 열별 평균과 모집단 표준편차, 벌점을 주지 않는 절편과 회귀 계수를 구합니다. 학습 중 상수였던 열은 새로운 값이 들어와도 0으로 바꿉니다. 목적함수는 오차 제곱합 + penalty × 계수 제곱합이며 양의 penalty를 사용해 촐레스키 분해로 풉니다. 변경할 수 없는 적합 상태는 해당 분할 안에서만 공유합니다. [릿지 회귀](https://scikit-learn.org/stable/modules/generated/sklearn.linear_model.Ridge.html)와 [전처리 누수](https://scikit-learn.org/stable/common_pitfalls.html)를 참고하세요.
 - `predict(raw_row, fitted)` 내부에서 특성을 변환합니다. `update(observation, online_state)`는 모형과 기존 상태를 바꾸지 않고 스칼라 누적 통계량(개수, 평균, 편차 제곱합)을 새로 반환합니다. 관측값이 공개된 뒤에만 갱신하세요. 과거 자료로 만든 예측 변수라면 예측 후 갱신하고, 독립 실험마다 상태를 초기화하세요.
-- `learning_path`는 원래 행 순서의 예측값, 학습 평균 기준선, 분할별 적합 상태를 제공합니다. `learning_test`는 표본 외 MAE·RMSE, 제외 행 수와 미사용 꼬리 행 수를 요약합니다. 검증 구간 내에서는 적합 상태를 고정합니다. 점수는 사후에 행별로 같은 가중치를 적용해 계산합니다. Python API에서 아직 결과가 없으면 레이블과 공개 시각 모두 `None`으로 넣습니다. 해당 행도 예측값은 받되 오차 계산에서 제외합니다. 공개된 행에는 유한한 실제값을 쓰고 미공개 결과를 0으로 대체하지 마세요.
+- `learning_path`는 원래 행 순서의 예측값, 학습 평균 기준선, 분할별 적합 상태를 제공합니다. `learning_test`는 표본 외 MAE·RMSE, 제외 행 수와 미사용 꼬리 행 수를 요약합니다. 검증 구간 내에서는 적합 상태를 고정합니다. 점수는 사후에 행별로 같은 가중치를 적용해 계산합니다. Python API에서 아직 결과가 없으면 레이블과 공개 시각 모두 `None`으로 넣습니다. CLI와 MCP에서는 두 값에 모두 JSON `null`을 넣으세요. 해당 행도 예측값은 받되 오차 계산에서 제외합니다. 공개된 행에는 유한한 실제값을 쓰고 미공개 결과를 0으로 대체하지 마세요.
 - 최대 50,000행, 준비 구간 이후 유한한 특성 1~16개, 완전한 분할 1~64개, 적합마다 유효한 학습 행 최소 2개가 필요합니다. 전체 행 수 × 분할 수는 200만 이하, 분할별 학습 행 수 합계 × 특성 수²는 500만 이하입니다. 마지막 불완전한 구간은 사용하지 않습니다. 초모수를 바꾸면 최종 평가 구간을 따로 보존하세요.
 
 리뷰에서 제공한 참고 위치는 B1 《퀀트 투자를 위한 머신러닝·딥러닝 알고리듬 트레이딩》 2판 6장 285~287쪽, B4 《실전 시계열 분석》 §14.2.2, B5 《머신러닝 시스템 설계》 §5.3입니다. 로컬 강의 자료 `kaist/lect/docs/quant/03_validation_and_leakage.md`는 겹침 제거, embargo, CPCV와 PBO를 설명합니다.

@@ -35,7 +35,10 @@ print(trial["weights"], trial["stats"]["total_return"])
 
 | 할 일 | 문서와 예제 |
 |---|---|
-| CLI나 MCP로 53개 계산 도구 실행 | [전체 도구](docs/tools.ko.md) · [도구별 요청 예시](examples/calls.json) |
+| 어떤 입력을 언제 쓸 수 있는지 확인 | [시점·수정 이력](docs/data-contract.ko.md) · [라벨과 학습 상태](docs/learning.ko.md) |
+| 수량·비용·체결 가정과 이식 차이 확인 | [회계 비교표](docs/accounting.ko.md) · [Python과 C++](docs/contracts.ko.md) |
+| 모델의 검증 범위와 출처 찾기 | [도서·원전과 테스트](docs/references.ko.md) · [페어 형성과 헤지](docs/pairs.ko.md) |
+| CLI나 MCP로 73개 계산 도구 실행 | [전체 도구](docs/tools.ko.md) · [도구별 요청 예시](examples/calls.json) |
 | 미래 가격을 쓰지 않는 신호 구현 | [전략 10개, 지표 10개, 스트리밍 클래스 4개](docs/signals.ko.md) |
 | 리스크 배분, 페어 매매, 종목 교체, 회전율 제한 | [다자산 전략](docs/portfolio.ko.md) |
 | 비용 반영, 파라미터 선택, 과적합 점검 | [시뮬레이션 수식과 실험 절차](docs/research.ko.md) · [실습 코드](examples/lab.py) |
@@ -53,7 +56,10 @@ print(trial["weights"], trial["stats"]["total_return"])
 
 ```sh
 python3 -m examples.strategy_lab
-python3 -m apthq call audit @examples/audit.json --csv examples/market.csv --history runs/audit.jsonl
+python3 -m examples.factor_trade
+python3 -m examples.pairs_lab
+python3 -m examples.allocation_lab
+python3 -m apthq call audit @examples/audit.json --csv examples/market.csv --manifest examples/manifest.json --history runs/audit.jsonl
 python3 -m apthq history runs/audit.jsonl
 ```
 

@@ -31,7 +31,9 @@ from apthq.volatility import variance_diagnostics
 v = variance_diagnostics(
     residuals=[0, -0.02, 0.01, 0.004],
     forecasts=[0, 0.0001, 0.0001, 0.0001],
-    confidence=0.95, lags=2, subperiods=2
+    confidence=0.95,
+    lags=2,
+    subperiods=2,
 )
 assert v["floored"] == 1 and v["exceedances"] == 1
 assert v["subperiods"][1]["start"] == 2

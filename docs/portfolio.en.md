@@ -59,8 +59,14 @@ Run `python3 -m examples.allocation_lab` from the checkout. The [lab](../example
 
 ```python
 from apthq.allocation import (
-    allocation_report, black_litterman, compare_allocations, estimate_covariance,
-    fit_pca, hrp, optimize_portfolio, project_pca,
+    allocation_report,
+    black_litterman,
+    compare_allocations,
+    estimate_covariance,
+    fit_pca,
+    hrp,
+    optimize_portfolio,
+    project_pca,
 )
 from apthq.portfolio import asset_returns
 from examples.allocation_lab import synthetic_prices
@@ -84,13 +90,25 @@ print(black_litterman(cov, prior, **views)["posterior"])
 print(allocation_report(history, "black_litterman", "oas", views=views)["weights"])
 
 results = compare_allocations(
-    prices, train=80, test=20, estimator="oas", components=2, views=views,
-    cost_bps=3, risk_aversion=10, options={"lag": 1, "fee_bps": 2, "slippage_bps": 1},
+    prices,
+    train=80,
+    test=20,
+    estimator="oas",
+    components=2,
+    views=views,
+    cost_bps=3,
+    risk_aversion=10,
+    options={"lag": 1, "fee_bps": 2, "slippage_bps": 1},
 )
 assert len(results["folds"]) == 5
 for name, row in results["methods"].items():
-    print(name, row["risk_rmse"], row["mean_concentration"],
-          row["stats"]["turnover"], row["stats"]["total_return"])
+    print(
+        name,
+        row["risk_rmse"],
+        row["mean_concentration"],
+        row["stats"]["turnover"],
+        row["stats"]["total_return"],
+    )
 ```
 
 In this seeded run, equal weights under OAS have a risk RMSE of about 0.00234 per interval, turnover of 2.63 and net return of −0.76%. Minimum variance has a lower error of 0.00165 and higher turnover of 3.12. The turnover penalty reduces trading here and changes realized risk. These numbers depend on the synthetic path and execution assumptions.

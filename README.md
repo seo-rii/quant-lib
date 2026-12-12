@@ -35,7 +35,10 @@ print(trial["weights"], trial["stats"]["total_return"])
 
 | Goal | Start here |
 |---|---|
-| Run any of 53 calculations from the terminal or MCP | [Tool reference](docs/tools.en.md) · [One request per tool](examples/calls.json) |
+| Decide when an input is usable | [Clocks and revisions](docs/data-contract.en.md) · [Labels and fitted states](docs/learning.en.md) |
+| Check units, fills and porting assumptions | [Accounting comparison](docs/accounting.en.md) · [Python and C++](docs/contracts.en.md) |
+| Find evidence and limitations | [Books, papers and tests](docs/references.en.md) · [Pair formation and hedging](docs/pairs.en.md) |
+| Run any of 73 calculations from the terminal or MCP | [Tool reference](docs/tools.en.md) · [One request per tool](examples/calls.json) |
 | Build a causal price strategy | [10 strategies, 10 indicators and 4 streaming classes](docs/signals.en.md) |
 | Allocate risk, trade a pair, rotate holdings or cap turnover | [Multi-asset guide](docs/portfolio.en.md) |
 | Account for costs, select parameters, assess overfitting | [Replay equations and evaluation protocol](docs/research.en.md) · [Lab](examples/lab.py) |
@@ -53,7 +56,10 @@ The [integrated lab](examples/strategy_lab.py) builds four synthetic assets, fre
 
 ```sh
 python3 -m examples.strategy_lab
-python3 -m apthq call audit @examples/audit.json --csv examples/market.csv --history runs/audit.jsonl
+python3 -m examples.factor_trade
+python3 -m examples.pairs_lab
+python3 -m examples.allocation_lab
+python3 -m apthq call audit @examples/audit.json --csv examples/market.csv --manifest examples/manifest.json --history runs/audit.jsonl
 python3 -m apthq history runs/audit.jsonl
 ```
 

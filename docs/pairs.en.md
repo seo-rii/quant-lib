@@ -8,8 +8,14 @@ Run `python3 -m examples.pairs_lab` from the repository root. The experiment fix
 from apthq.pairs import pairs_lab, pair_path, synthetic_pair
 
 prices = synthetic_pair("break", n=300, seed=42)
-lab = pairs_lab(**prices, formation=120, window=60, simulations=99, seed=104,
-                options={"lag": 1, "fee_bps": 2, "slippage_bps": 1, "borrow_bps": 0.1})
+lab = pairs_lab(
+    **prices,
+    formation=120,
+    window=60,
+    simulations=99,
+    seed=104,
+    options={"lag": 1, "fee_bps": 2, "slippage_bps": 1, "borrow_bps": 0.1},
+)
 print(lab["engle_granger"])
 for method, row in lab["methods"].items():
     print(method, row["stats"]["total_return"], row["stats"]["turnover"], row["max_abs_z"])

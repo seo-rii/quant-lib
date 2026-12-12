@@ -59,8 +59,14 @@ print(pair_trade([row[:2] for row in px], window=3)[-1])
 
 ```python
 from apthq.allocation import (
-    allocation_report, black_litterman, compare_allocations, estimate_covariance,
-    fit_pca, hrp, optimize_portfolio, project_pca,
+    allocation_report,
+    black_litterman,
+    compare_allocations,
+    estimate_covariance,
+    fit_pca,
+    hrp,
+    optimize_portfolio,
+    project_pca,
 )
 from apthq.portfolio import asset_returns
 from examples.allocation_lab import synthetic_prices
@@ -84,13 +90,25 @@ print(black_litterman(cov, prior, **views)["posterior"])
 print(allocation_report(history, "black_litterman", "oas", views=views)["weights"])
 
 results = compare_allocations(
-    prices, train=80, test=20, estimator="oas", components=2, views=views,
-    cost_bps=3, risk_aversion=10, options={"lag": 1, "fee_bps": 2, "slippage_bps": 1},
+    prices,
+    train=80,
+    test=20,
+    estimator="oas",
+    components=2,
+    views=views,
+    cost_bps=3,
+    risk_aversion=10,
+    options={"lag": 1, "fee_bps": 2, "slippage_bps": 1},
 )
 assert len(results["folds"]) == 5
 for name, row in results["methods"].items():
-    print(name, row["risk_rmse"], row["mean_concentration"],
-          row["stats"]["turnover"], row["stats"]["total_return"])
+    print(
+        name,
+        row["risk_rmse"],
+        row["mean_concentration"],
+        row["stats"]["turnover"],
+        row["stats"]["total_return"],
+    )
 ```
 
 위 예제에서 OAS를 적용한 동일비중 전략의 구간당 위험 예측 RMSE는 약 0.00234, 누적 회전율은 2.63, 비용 차감 후 수익률은 −0.76%입니다. 최소분산 전략은 오차가 0.00165로 작지만 회전율은 3.12로 높습니다. 거래 비용에 벌점을 주면 회전율을 낮출 수 있고 실현 위험도 달라집니다. 수치는 합성 가격의 경로와 체결 가정에 따라 달라집니다.

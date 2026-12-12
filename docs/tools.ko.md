@@ -1,6 +1,6 @@
 # CLI와 MCP 도구 목록
 
-[English](tools.en.md) · [환경 설정](../README.ko.md) · [53개 도구 입력 예제](../examples/calls.json) · [구현](../apthq/tools.py)
+[English](tools.en.md) · [환경 설정](../README.ko.md) · [73개 도구 입력 예제](../examples/calls.json) · [구현](../apthq/tools.py)
 
 ## 직접 호출하기
 
@@ -66,6 +66,21 @@ python3 -m apthq call experiment @examples/experiment.json --csv examples/market
 | [`audit`](audit.ko.md) | 학습 후보 이력, 무신호 실험, 과적합 확률, 선택 고정 후 마지막 구간의 비용·지연 검증 |
 | [`trade_cost`](costs.ko.md) | 주문 금액·일평균 거래대금으로 매수·매도별 비용·시장 충격·현금 흐름 계산 |
 | [`order_ledger`](ledger.ko.md) | 주문 이벤트로 공유 현금·예약 수량·체결·중복 처리 내역 확인 |
+| [`as_of`](data-contract.ko.md) | 시각·순서로 당시 공개된 버전 선택 |
+| [`learning_test`](learning.ko.md) | 겹치거나 미공개인 라벨을 빼고 구간별 릿지 회귀 고정 |
+| [`hac_mean`](factors.ko.md) · [`neutralize`](factors.ko.md) · [`factor_experiment`](factors.ko.md) | 짝지은 평균 차이의 구간, 그룹·스타일 제거, 중첩 보유와 비용 |
+| [`estimate_covariance`](portfolio.ko.md) · [`allocation_report`](portfolio.ko.md) · [`compare_allocations`](portfolio.ko.md) | 수동 축소·OAS·지수 가중 추정과 배분법을 같은 구간에서 비교 |
+| [`arima_test`](autoreg.ko.md) · [`ou_sensitivity`](autoreg.ko.md) | 기준 예측·구간 포함률·반감기 안정성 비교 |
+| [`engle_granger`](pairs.ko.md) · [`pairs_lab`](pairs.ko.md) | 귀무모형을 지정한 잔차 검정 및 표본 밖 헤지 비교 |
+| [`post_only_quote`](making.ko.md) · [`quote_calibration`](making.ko.md) | 대기 수량·틱과 미체결 노출시간 반영 |
+| [`execution_schedule`](costs.ko.md) | 주문 단위·참여율 한도 안에서 일시 충격과 재고 위험 비교 |
+| [`iv_diagnostics`](calculators.ko.md) | 베가·가격 잔차·변동성 탐색 구간 폭 |
+| [`greek_check`](derivatives.ko.md) · [`crr_price`](derivatives.ko.md) · [`asian_option`](derivatives.ko.md) | 유한차분, 미국형 조기 행사 및 경로의존 가격평가 |
+| [`probability_validation`](probability.ko.md) | 확률 보정을 고정하고 이후 결과를 시장 상태와 수량 정책별로 평가 |
+
+`factor_report`에 정렬된 문자열 `dates`, `details=true`, `hac_lags`를 지정하면 날짜별 관측치와 평균 IC의 구간을 얻습니다. 상세 행은 시간 수 × 예측 기간 종류 수 2,048까지입니다. `volatility_test`는 QLIKE와 표준화 잔차 진단도 제공합니다. `passive_replay`의 시계는 [호가 가이드](making.ko.md)를 참고하세요. 원장을 사건 하나씩 갱신하거나 복원하려면 Python [OrderLedger](ledger.ko.md)를 쓰세요.
+
+인라인 JSON의 `null`은 공개 자료의 결측값, HAC 입력·점수 결측, 미확정 이진 결과와 공개 시각, 호가가 없는 한쪽에 사용할 수 있습니다. CSV는 유한한 수치만 받습니다. [실험 계보](audit.ko.md)는 CLI에서 `--manifest examples/manifest.json --history runs/family.jsonl`로 남깁니다.
 
 수식은 [허용 연산](alpha.ko.md)만 해석합니다. 순위 진단과 매매 손익을 비교할 때 `options.lag`와 종목 순서를 맞추세요. `audit`는 별도 입력 파일 없이도 쓸 수 있습니다. CLI에서만 `--history runs/audit.jsonl`로 [기록](audit.ko.md)을 선택합니다. 도구별 한도는 `python3 -m apthq list 도구명`과 각 문서를 확인하세요.
 

@@ -8,9 +8,15 @@ This pre-event example uses a small deterministic ridge regression. It illustrat
 from apthq.learning import chronological_folds, learning_path, learning_test
 
 times = list(range(10))
-events = dict(times=times, label_start=list(range(1, 11)),
-              label_end=list(range(2, 12)), label_available_at=list(range(2, 12)),
-              train=6, test=2, warmup=1)
+events = dict(
+    times=times,
+    label_start=list(range(1, 11)),
+    label_end=list(range(2, 12)),
+    label_available_at=list(range(2, 12)),
+    train=6,
+    test=2,
+    warmup=1,
+)
 folds = chronological_folds(**events)
 assert folds[0]["train"] == [1, 2, 3]
 assert folds[0]["validation"] == [6, 7]
@@ -64,7 +70,7 @@ assert moments.count == 1 and later.mean == 4
 
 - Every fold estimates the column means, population standard deviations, unpenalized intercept and coefficients using its final eligible rows only. A constant column maps to zero even when a new value differs. The objective is squared error sum + penalty × squared coefficient norm, solved by Cholesky with penalty > 0. The immutable fitted state is shared only within that fold. See [ridge](https://scikit-learn.org/stable/modules/generated/sklearn.linear_model.Ridge.html) and [preprocessing leakage](https://scikit-learn.org/stable/common_pitfalls.html).
 - `predict(raw_row, fitted)` transforms internally. `update(observation, online_state)` produces separate scalar running moments (count, mean, sum of squared deviations) without mutating the model or old state. Advance these only when the observation is available. For predictors computed from past observations, predict first and update afterward. Reset state between independent experiments.
-- `learning_path` provides aligned predictions, training-mean baselines and per-fold states. `learning_test` returns compact out-of-sample MAE and RMSE, exclusion counts and unused tail rows. Forecasts use a frozen fit within each block. Scoring is retrospective and row-weighted. Pending outcomes in the Python API require both label and publication time to be `None`. Predictions remain available while pending rows are excluded from errors. Keep actual finite labels for released rows. Never substitute zero for unavailable outcomes.
+- `learning_path` provides aligned predictions, training-mean baselines and per-fold states. `learning_test` returns compact out-of-sample MAE and RMSE, exclusion counts and unused tail rows. Forecasts use a frozen fit within each block. Scoring is retrospective and row-weighted. Pending outcomes in the Python API require both label and publication time to be `None`. On the CLI and MCP supply JSON `null` for both. Predictions remain available while pending rows are excluded from errors. Keep actual finite labels for released rows. Never substitute zero for unavailable outcomes.
 - Limits are 50,000 rows, 1–16 finite features after warm-up, 1–64 complete folds and at least two eligible rows per fit. Rows × folds ≤ 2 million and summed fit rows × feature count² ≤ 5 million. Partial tail blocks stay unused. Keep a separate final sample when changing hyperparameters.
 
 Reading pointers supplied in the review are B1 *퀀트 투자를 위한 머신러닝·딥러닝 알고리듬 트레이딩*, 2nd ed., ch. 6 pp. 285–287, B4 *실전 시계열 분석* §14.2.2 and B5 *머신러닝 시스템 설계* §5.3. Local course chapter `kaist/lect/docs/quant/03_validation_and_leakage.md` covers purging, embargo, CPCV and PBO.

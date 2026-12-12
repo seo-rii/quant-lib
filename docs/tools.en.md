@@ -1,6 +1,6 @@
 # CLI and MCP reference
 
-[한국어](tools.ko.md) · [Setup](../README.md) · [All 53 argument objects](../examples/calls.json) · [Implementation](../apthq/tools.py)
+[한국어](tools.ko.md) · [Setup](../README.md) · [All 73 argument objects](../examples/calls.json) · [Implementation](../apthq/tools.py)
 
 ## Try one request
 
@@ -66,6 +66,21 @@ The first column can also be `Gmt time` or `datetime`. For day-first dates add `
 | [`audit`](audit.en.md) | Training trials, null search, PBO, frozen winner and stressed holdout |
 | [`trade_cost`](costs.en.md) | Signed order value and daily traded value to per-side charges, impact and cash flow |
 | [`order_ledger`](ledger.en.md) | Order events to shared cash, reservations, fills and duplicate counts |
+| [`as_of`](data-contract.en.md) | Choose a released vintage by time and sequence |
+| [`learning_test`](learning.en.md) | Purge unpublished and overlapping labels and freeze fold-specific ridge fits |
+| [`hac_mean`](factors.en.md) · [`neutralize`](factors.en.md) · [`factor_experiment`](factors.en.md) | Paired mean intervals, group and style residuals, overlapping holdings and costs |
+| [`estimate_covariance`](portfolio.en.md) · [`allocation_report`](portfolio.en.md) · [`compare_allocations`](portfolio.en.md) | Compare fixed, OAS and EW risk inputs and allocation methods on common folds |
+| [`arima_test`](autoreg.en.md) · [`ou_sensitivity`](autoreg.en.md) | Compare forecast baselines, interval coverage and half-life stability |
+| [`engle_granger`](pairs.en.md) · [`pairs_lab`](pairs.en.md) | Residual test with a specified null and out-of-sample hedge comparison |
+| [`post_only_quote`](making.en.md) · [`quote_calibration`](making.en.md) | Include pending units, tick checks and unfilled exposure time |
+| [`execution_schedule`](costs.en.md) | Balance temporary impact and inventory risk under lot and participation limits |
+| [`iv_diagnostics`](calculators.en.md) | Vega, price residual and bracket width |
+| [`greek_check`](derivatives.en.md) · [`crr_price`](derivatives.en.md) · [`asian_option`](derivatives.en.md) | Finite differences, American exercise and path-dependent pricing |
+| [`probability_validation`](probability.en.md) | Freeze calibration and measure later outcomes by regime and sizing policy |
+
+For dated observations and a mean IC interval, pass ordered string `dates`, `details=true` and `hac_lags` to `factor_report`. Detailed output allows 2,048 time rows × horizon choices in total. `volatility_test` also reports QLIKE and standardized residual diagnostics. Choose the `passive_replay` clock in the [queue guide](making.en.md). For incremental events and restoration use Python [OrderLedger](ledger.en.md).
+
+Inline JSON accepts `null` for unavailable vintage values, missing HAC values or scores, pending binary outcomes and availability, and an absent quote side. CSV data must be finite. Record [trial lineage](audit.en.md) on the CLI with `--manifest examples/manifest.json --history runs/family.jsonl`.
 
 The formula language interprets [allowlisted operations](alpha.en.md) only. Keep asset order and `options.lag` consistent when comparing diagnostics with trading results. `audit` works without files. Only the CLI can save [trial records](audit.en.md) via `--history runs/audit.jsonl`. See `python3 -m apthq list NAME` and each guide for per-tool limits.
 

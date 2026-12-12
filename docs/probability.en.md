@@ -28,9 +28,14 @@ from apthq.probability import probability_validation
 p = [0.1, 0.9, 0.2, 0.3, 0.5, 1.0, 0.8, 0.9]
 y = [0, 1, 0, 0, 1, 1, 1, 0]
 params = dict(
-    train=2, calibrate=4, bins=2, available_at=[1, 2, 3, 4, 5, 6, 7, 12],
-    regimes=["history"] * 6 + ["quiet", "busy"], threshold=0.6,
-    cost_bps=100, min_count=10,
+    train=2,
+    calibrate=4,
+    bins=2,
+    available_at=[1, 2, 3, 4, 5, 6, 7, 12],
+    regimes=["history"] * 6 + ["quiet", "busy"],
+    threshold=0.6,
+    cost_bps=100,
+    min_count=10,
 )
 early = probability_validation(p, y, as_of=8, **params)
 late = probability_validation(p, y, as_of=12, **params)
