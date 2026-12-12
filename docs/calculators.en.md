@@ -31,6 +31,32 @@ Each level is [positive price, positive integer units]. Sort bids strictly desce
 
 `maker_quote` adapts the reservation-price intuition of [Avellaneda and Stoikov](https://math.nyu.edu/~avellane/HighFrequencyTrading.pdf). Supply absolute volatility σ in price per square root of the horizon unit, positive risk aversion γ, positive exponential fill decay k as `intensity` and remaining time τ. Let A = γσ²τ. Reservation = mid + edge − inventory × A. Half spread = A/2 + log(1+γ/k)/γ. Round bids down and asks up to `tick`. Suppress the side increasing exposure at the inventory bound. Cap **quantity** separately and check marketability against the live simulated book. The heuristic does not predict queue fills.
 
+## Orders around a fair value
+
+`fair_value(bids, asks, min_units=1)` derives four reference prices from one book. `mid` averages the touch and `weighted_mid` weights it by top size. `wall_mid` averages the largest resting level on each side, nearest the touch on ties. `filtered_mid` averages the best level per side holding at least `min_units` and is null when a side has none. Use the [book forecast comparison](making.en.md) to see which one explains later prices.
+
+`quote_plan(bids, asks, fair, position, limit, take_edge=0, make_edge=1, tick=1, skew=0, clear=None, quote_size=None)` builds an ordered list. The reference is fair − skew × position.
+
+1. **take** — hit opposite levels, nearest first, that beat the reference by at least `take_edge` and by more than zero.
+2. **clear** — with `clear` set and expected inventory beyond it after step 1, unwind the excess at levels at or above fair for sells, at or below for buys. Skew is not applied here.
+3. **make** — round the reference minus or plus `make_edge` to the tick on the safe side. A rounded price equal to the reference moves one tick away. If the best same-side level rests behind that price, step only one tick ahead of it. If that level sits at or ahead of the price, the quote stays at the price. Stay at least one tick away from the remaining opposite quotes.
+
+Total buys never exceed limit − position and total sells never exceed limit + position, so any combination of fills keeps inventory inside `position_range`. `quote_size` caps each resting order. Price comparisons use exact decimals. Either side of the book may be empty. Fill probability, queue position, fees and other open orders are ignored. Where orders persist across steps, check outstanding quantity with [post_only_quote](making.en.md).
+
+```python
+from apthq.execution import fair_value, quote_plan
+
+assert fair_value([[9998, 3], [9996, 25]], [[10002, 4], [10004, 25]])["wall_mid"] == 10000
+plan = quote_plan([[10001, 5], [9996, 25]], [[10004, 25]], fair=10000, position=45, limit=50)
+assert [(o["kind"], o["side"], o["price"], o["quantity"]) for o in plan["orders"]] == [
+    ("take", "sell", 10001, 5),
+    ("make", "buy", 9997.0, 5),
+    ("make", "sell", 10003.0, 90),
+]
+```
+
+The take, clear and make steps and the wall reference generalize the [public Frankfurt Hedgehogs write-up](https://github.com/HendrikMS/imc-prosperity-3). None of its product-specific numbers are used.
+
 ## Pricing and risk budget
 
 ```python
@@ -64,7 +90,7 @@ assert max(check["absolute_error"].values()) < 1e-6
 
 - `residual` is model premium minus input premium in price units. `vega` is price change per unit of annualized volatility. The example reprices to 10.45 with vega about 37.52. When vega is small, a tiny price discrepancy can correspond to a large volatility difference. Recompute with bid and ask separately to check sensitivity.
 - `iterations` counts trial prices after the initial bracket check. It equals one plus `newton_steps` plus `bisections`. `bracket_width` is the remaining search interval in volatility units. A precise price match may stop the solver while the bracket is still wide.
-- `exact_price` means equality in floating-point arithmetic. `price_tolerance` requires both a small residual and a local volatility correction within tolerance. `bracket_tolerance` means the volatility interval is narrow. Check `price_within_tolerance` separately. `max_iterations` and `machine_precision` set `converged=False`. No finite bracket can establish reliable IV when quoted time value rounds away.
+- `exact_price` means equality in floating-point arithmetic. `price_tolerance` requires both a small residual and a local volatility correction within tolerance. `bracket_tolerance` means the volatility interval is narrow. Check `price_within_tolerance` separately. `max_iterations`, `machine_precision` and `flat_price` set `converged=False`. `vol_resolution` is the volatility change caused by one unit in the last place of the quote, ulp(price)/vega. Above 1e−6 the stop reason becomes `flat_price`. No finite bracket can establish reliable IV when quoted time value rounds away.
 
 [`greek_check(spot, strike, years, rate, vol, kind="call", dividend=0, step=0.01)`](../apthq/options.py) reprices both sides of each perturbation. Spot, volatility and years use relative steps. The rate step is absolute. Use 0 < step < 0.5. Delta, vega and rho use central differences. Theta reverses the sign of the time-to-expiry derivative. Gamma uses [P(S+h) − 2P(S) + P(S−h)]/h². [Richardson extrapolation](https://ece.uwaterloo.ca/~dwharder/NumericalAnalysis/12Differentiation/richardson/complete.html) combines the `coarse` and `fine` differences as (4D(h/2) − D(h))/3. Compare `absolute_error` with the analytic Greeks over several step sizes. Cancellation can dominate tiny perturbations, particularly for gamma and near expiry.
 

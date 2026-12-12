@@ -1,6 +1,6 @@
 # CLI와 MCP 도구 목록
 
-[English](tools.en.md) · [환경 설정](../README.ko.md) · [85개 도구 입력 예제](../examples/calls.json) · [구현](../apthq/tools.py)
+[English](tools.en.md) · [환경 설정](../README.ko.md) · [89개 도구 입력 예제](../examples/calls.json) · [구현](../apthq/tools.py)
 
 ## 직접 호출하기
 
@@ -32,7 +32,7 @@ python3 -m apthq call experiment @examples/experiment.json --csv examples/market
 | `snapshot` | 가격과 2 이상 창 길이로 최근 이동평균·RSI·변동성·표준점수·회귀·밴드·직전 채널 계산 |
 | `signals` | 가격·후보·tail 1~500으로 최근 목표 비중 반환 |
 | `backtest` | 가격과 후보 또는 목표 배열 중 하나, 선택 인자 options와 tail 0~500을 받아 통계와 최근 경로 반환 |
-| `compare` | 후보를 같은 표본에서 평가해 내림차순 정렬 |
+| `compare` | 후보를 같은 표본에서 평가해 내림차순 정렬. `selection="plateau"`는 [인접 격자 평균](research.ko.md)으로 정렬 |
 | `walk_forward` | train·test·선택적 gap과 후보로 구간별 선택·경계·누적 순성과 계산 |
 | `stress` | 후보 하나를 비용·체결 지연 조건 네 가지에서 평가 |
 | `experiment` | 순차 검증에 고정 비중 기준선, 진단, 마지막 구간 스트레스, 시드 재표본추출 추가 |
@@ -41,6 +41,7 @@ python3 -m apthq call experiment @examples/experiment.json --csv examples/market
 | `allocation` | 전체 가격 행렬로 다음 목표 비중·변동성·위험 기여율 계산 |
 | `portfolio_replay` | 행렬, rotate·pair·custom 방식과 params 또는 목표 행렬로 순성과와 최신 목표 계산 |
 | `book` | 매수·매도 호가와 선택적 직전 최우선 호가로 스프레드·불균형·가중 중간값·OFI 계산 |
+| [`fair_value`](calculators.ko.md) · [`quote_plan`](calculators.ko.md) | 호가 한 장의 기준가격 네 가지, 보유 한도 안의 즉시 체결·재고 정리·지정가 주문 목록 |
 | `sweep` | 한쪽 호가, 부호 있는 수량, 선택적 지정가와 수수료로 체결·잔량·VWAP·현금 변화 반환 |
 | `book_replay` | 새 호가 스냅샷, 목표 보유량, 초기 현금, 한도로 최종 평가와 최근 주문 시도 10건 반환 |
 | `maker_quote` | 재고와 모형 인자로 유보가격과 호가 단위에 맞춘 매수·매도 가격 계산 |
@@ -56,11 +57,12 @@ python3 -m apthq call experiment @examples/experiment.json --csv examples/market
 | [`monte_carlo`](derivatives.ko.md) · [`put_call_parity`](derivatives.ko.md) · [`delta_hedge`](derivatives.ko.md) | 대칭 표본을 이용한 유럽형 옵션 가격, 풋콜 패리티 오차, 이산 헤지 손익 |
 | [`bond_metrics`](derivatives.ko.md) · [`vasicek_discount`](derivatives.ko.md) | 이표채 가격·DV01·듀레이션과 단기금리 기반 할인계수 계산 |
 | [`volatility_test`](volatility.ko.md) | 이동 분산·EWMA·GARCH 예측 오차와 다음 구간 변동성 비교 |
+| [`range_volatility`](volatility.ko.md) | 시가·고가·저가·종가로 구간당 로그수익률 분산 추정 |
 | [`arima_forecast`](autoreg.ko.md) · [`ou_fit`](autoreg.ko.md) · [`ou_path`](autoreg.ko.md) | ARIMA 수준 예측, OU 모수·반감기와 시드 기반 모의 경로 |
 | [`technicals`](technical.ko.md) · [`atr_trailing`](technical.ko.md) · [`volume_filter`](technical.ko.md) | 세션 VWAP·방향성·확정 피벗·추적 청산·학습 구간에서 고정한 가격 및 거래량 기준 |
 | [`alpha_replay`](alpha.ko.md) | 수식과 가격 행렬로 점수·목표 비중·팩터 진단과 비용 차감 성과 계산 |
 | [`factor_report`](factors.ko.md) | 외부 점수 행렬로 기간별 Rank IC·ICIR·분위 수익률·지속성 측정 |
-| [`adjust_pvalues`](multiple.ko.md) · [`probabilistic_sharpe`](multiple.ko.md) · [`deflated_sharpe`](multiple.ko.md) | Holm·Bonferroni·BH 다중검정 보정과 구간 단위 PSR·DSR 계산 |
+| [`adjust_pvalues`](multiple.ko.md) · [`probabilistic_sharpe`](multiple.ko.md) · [`deflated_sharpe`](multiple.ko.md) · [`sharpe_inference`](multiple.ko.md) | Holm·Bonferroni·BH 다중검정 보정과 구간 단위 PSR·DSR, 샤프 구간과 최소 실적 기간 계산 |
 | [`null_search`](nulls.ko.md) | 수익률 부호를 무작위로 바꿔 전체 후보 탐색 반복 |
 | [`pbo`](overfit.ko.md) | 후보별 순수익률로 상보 구간 분할 후 순위 하락 빈도 평가 |
 | [`audit`](audit.ko.md) | 학습 후보 이력, 무신호 실험, 과적합 확률, 선택 고정 후 마지막 구간의 비용·지연 검증 |

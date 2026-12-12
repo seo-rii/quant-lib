@@ -49,3 +49,31 @@ With this lower-level API, align the variance forecast at i **before** residual 
 | `subperiods` | Chronological, nearly equal blocks. Choose 1–12, default two, capped at the sample length. Offsets [start, stop) count held-out returns. Each block reports QLIKE, floor count, errors and exceedance calibration using the original forecasts. No fitting on a holdout block. |
 
 Squared log returns are noisy variance proxies. [Patton (2011)](https://public.econ.duke.edu/~ap172/Patton_vol_proxies_JoE_2011.pdf) studies forecast comparisons under proxy error. Compare the **same observations** across models and keep the floor fixed. A high floor count merits a sensitivity run. A better average QLIKE can coexist with clustered losses or poor tail calibration. Fat tails and dependence can invalidate Gaussian benchmarks, particularly in a short block. See also [residual diagnostics in Forecasting: Principles and Practice](https://otexts.com/fpp3/toolbox.html).
+
+## Variance from highs and lows
+
+`range_variance(open, high, low, close, estimator="yang_zhang", window=20)` estimates per-bar log-return variance from completed bars. Output t uses bars up to t and is `None` before the window fills. Inputs need 0 < low ≤ open, close ≤ high and at most 50,000 bars.
+
+| estimator | Per-bar term and first valid index |
+| --- | --- |
+| `parkinson` | ln(H/L)² / (4 ln 2). Index `window − 1` |
+| `garman_klass` | 0.5 ln(H/L)² − (2 ln 2 − 1) ln(C/O)². Index `window − 1` |
+| `rogers_satchell` | ln(H/C) ln(H/O) + ln(L/C) ln(L/O). Small bias under drift. Index `window − 1` |
+| `yang_zhang` | Sample variance of the gap from the prior close to the open + k × sample variance of open-to-close + (1 − k) × mean Rogers–Satchell, k = 0.34 / (1.34 + (w+1)/(w−1)). `window ≥ 2`, index `window` |
+
+The first three ignore gaps between bars and understate total variance when gaps exist. Sparse observation inside a bar narrows the range, so all four read low. On a synthetic path with 200 observations per bar Parkinson was about 6% low and Rogers–Satchell about 11% low. Bias changes when highs and lows are not traded prices or the tick is coarse. Multiply by bars per year to annualize. The CLI and MCP tool `range_volatility` returns the last `tail` variances and the latest volatility.
+
+```python
+from apthq.volatility import range_variance
+
+bars = dict(
+    open=[10, 11, 12, 13, 14, 13],
+    high=[11, 12, 13, 14, 15, 14],
+    low=[9, 10, 11, 12, 13, 12],
+    close=[10.5, 11.5, 12.5, 13.5, 13.5, 12.5],
+)
+assert range_variance(**bars, estimator="parkinson", window=3)[:2] == [None, None]
+assert round(range_variance(**bars, estimator="yang_zhang", window=3)[-1], 6) == 0.012234
+```
+
+The definitions are the standard forms of Parkinson (1980), Garman and Klass (1980), Rogers and Satchell (1991) and [Yang and Zhang (2000)](https://econpapers.repec.org/RePEc:ucp:jnlbus:v:73:y:2000:i:3:p:477-91). The papers' numerical examples were not reproduced.

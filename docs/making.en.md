@@ -40,7 +40,7 @@ Pass a chronological list of dictionaries. Every event has `kind` and a finite p
 | kind | Additional inputs | Effect |
 |---|---|---|
 | `place` | `id`, `side`, `price`, `units`, `ahead` | Enter a resting buy below mid or sell above mid. Supply a unique nonempty string ID, positive integer units and nonnegative integer quantity already ahead. Allow one active order per side and price. |
-| `trade` | `side`, `price`, `units` | Report positive traded units on the **resting** side. A sell hitting a bid is `side="buy"`. At the matching level, consume ahead first and fill up to our remaining units. |
+| `trade` | `side`, `price`, `units` | Report positive traded units on the **resting** side. A sell hitting a bid is `side="buy"`. At the matching level, consume ahead first and fill up to our remaining units. Only trades at exactly that price count. A print through a worse price is not inferred as a fill, so restate it at our price when the venue would have filled us. |
 | `reduce` | `side`, `price`, `units` | By default remove up to floor(units × cancel_fraction) from external quantity ahead. This never creates a fill. |
 | `cancel` | `id` | Remove the unfilled remainder of an active order. Replacement requires a fresh ID and queue estimate. |
 | `mark` | — | Update valuation only. |

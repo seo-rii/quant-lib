@@ -216,6 +216,7 @@ OPTIONS["description"] = (
     "Default lag 1, costs 0 bps, periods 1, gross_limit 1. long_only clips named signals."
 )
 TIMING = _enum("precommitted", "selection_lag")
+SELECTION = _enum("best", "plateau")
 SEARCH = {
     "eligibility": _enum("from_start", "common_ready"),
     "prices": PRICE,
@@ -338,15 +339,21 @@ def single(prices, candidate=None, targets=None, options=None, tail=0):
 
 @_tool(
     "compare",
-    "Rank up to 64 candidates in sample. Utility is total return minus max drawdown.",
+    "Rank up to 64 candidates in sample. Utility is total return minus max drawdown. Plateau averages adjacent grid points.",
+    selection=SELECTION,
     **SEARCH,
 )
 def ranking(
-    prices, candidates=None, objective="utility", options=None, eligibility="from_start"
+    prices,
+    candidates=None,
+    objective="utility",
+    options=None,
+    eligibility="from_start",
+    selection="best",
 ):
     return {
         "ranking": research.compare(
-            prices, _choices(candidates), objective, eligibility, **_opts(options)
+            prices, _choices(candidates), objective, eligibility, selection, **_opts(options)
         )
     }
 
@@ -359,6 +366,7 @@ def _choices(candidates):
     "experiment",
     "Select by expanding training windows. Evaluate flat test folds, stress the last pick, resample net returns. Counts are intervals.",
     reference_timing=TIMING,
+    selection=SELECTION,
     **FOLDS,
 )
 def experiment(
@@ -372,6 +380,7 @@ def experiment(
     options=None,
     eligibility="from_start",
     reference_timing="precommitted",
+    selection="best",
 ):
     return research.experiment(
         prices,
@@ -383,6 +392,7 @@ def experiment(
         seed,
         eligibility,
         reference_timing,
+        selection,
         **_opts(options),
     )
 
@@ -390,6 +400,7 @@ def experiment(
 @_tool(
     "walk_forward",
     "Expanding training, gap, non-overlapping test intervals. Returns fold scores and net performance.",
+    selection=SELECTION,
     **FOLDS,
 )
 def walk_forward(
@@ -401,9 +412,18 @@ def walk_forward(
     objective="utility",
     options=None,
     eligibility="from_start",
+    selection="best",
 ):
     result = research.walk_forward(
-        prices, train, test, _choices(candidates), gap, objective, eligibility, **_opts(options)
+        prices,
+        train,
+        test,
+        _choices(candidates),
+        gap,
+        objective,
+        eligibility,
+        selection,
+        **_opts(options),
     )
     result.pop("returns")
     return result
@@ -504,6 +524,22 @@ _tool(
     asks=LEVELS,
     previous=_array(NUM, 4),
 )(execution.book_features)
+_tool(
+    "fair_value",
+    "Mid, size-weighted mid, largest-level wall mid and size-filtered mid from one book.",
+    bids=LEVELS,
+    asks=LEVELS,
+)(execution.fair_value)
+_tool(
+    "quote_plan",
+    "Take mispriced depth, clear excess inventory at fair, quote one tick inside. Respects the position limit.",
+    bids=LEVELS,
+    asks=LEVELS,
+    position=INT,
+    limit=INT,
+    clear=INT,
+    quote_size=INT,
+)(execution.quote_plan)
 _tool(
     "sweep",
     "Consume best-first [price, units] levels up to limit. Positive quantity buys, negative sells.",
@@ -744,6 +780,29 @@ def technicals(
 
 
 @_tool(
+    "range_volatility",
+    "Per-bar log variance from OHLC bars. Parkinson, Garman-Klass, Rogers-Satchell or Yang-Zhang.",
+    open=PRICE,
+    high=PRICE,
+    low=PRICE,
+    close=PRICE,
+    estimator=_enum("parkinson", "garman_klass", "rogers_satchell", "yang_zhang"),
+)
+def range_volatility(open, high, low, close, estimator="yang_zhang", window=20, tail=5):
+    if not 1 <= tail <= 500:
+        raise ValueError("use 1..500 observations")
+    path = volatility.range_variance(open, high, low, close, estimator, window)
+    latest = path[-1] if path else None
+    return {
+        "estimator": estimator,
+        "window": window,
+        "first_valid": next((i for i, v in enumerate(path) if v is not None), None),
+        "variance": path[-tail:],
+        "latest_volatility": None if latest is None else math.sqrt(latest),
+    }
+
+
+@_tool(
     "atr_trailing",
     "Apply ATR trailing exit to a target path. Return final observations.",
     high=PRICE,
@@ -858,8 +917,13 @@ _tool(
     "Selection-adjusted Sharpe probability. Supply all per-bar trial Sharpes.",
     changes=SERIES,
     trial_sharpes=_array(NUM, 4096),
-    effective_trials=INT,
+    effective_trials=NUM,
 )(multiple.deflated_sharpe)
+_tool(
+    "sharpe_inference",
+    "Per-bar Sharpe interval, optional serial-dependence widening and minimum track record.",
+    changes=SERIES,
+)(multiple.sharpe_inference)
 
 
 AUDIT_FIELDS = dict(SEARCH, objective=_enum("utility", "total_return"), seed=INT, samples=INT)
@@ -1290,10 +1354,10 @@ _tool(
 )(forecast.loss_table)
 
 GROUPS = {
-    "research": "diagnostics snapshot signals backtest compare walk_forward experiment stress bootstrap performance adjust_pvalues probabilistic_sharpe deflated_sharpe pbo audit null_search as_of hac_mean learning_test test_budget sum_sharpe loss_table".split(),
+    "research": "diagnostics snapshot signals backtest compare walk_forward experiment stress bootstrap performance adjust_pvalues probabilistic_sharpe deflated_sharpe sharpe_inference pbo audit null_search as_of hac_mean learning_test test_budget sum_sharpe loss_table".split(),
     "portfolio": "allocation portfolio_replay position_size alpha_replay factor_report neutralize factor_experiment estimate_covariance allocation_report compare_allocations cvar_check".split(),
-    "series": "volatility_test arima_forecast ou_fit ou_path technicals atr_trailing volume_filter arima_test ou_sensitivity engle_granger pairs_lab cusum pair_alarm".split(),
-    "execution": "book book_replay passive_replay hedge_order sweep maker_quote target_order schedule trade_cost order_ledger post_only_quote quote_calibration execution_schedule implementation_shortfall cumulative_impact book_forecast competing_events".split(),
+    "series": "volatility_test arima_forecast ou_fit ou_path technicals range_volatility atr_trailing volume_filter arima_test ou_sensitivity engle_granger pairs_lab cusum pair_alarm".split(),
+    "execution": "book fair_value quote_plan book_replay passive_replay hedge_order sweep maker_quote target_order schedule trade_cost order_ledger post_only_quote quote_calibration execution_schedule implementation_shortfall cumulative_impact book_forecast competing_events".split(),
     "probability": "kelly bayes beta_predictive game_edge optimal_stopping bayesian_stopping calibration probability_validation inventory_policy".split(),
     "pricing": "black_scholes implied_vol monte_carlo put_call_parity delta_hedge bond_metrics vasicek_discount iv_diagnostics greek_check crr_price asian_option option_chain_checks".split(),
 }

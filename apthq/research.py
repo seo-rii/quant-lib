@@ -3,6 +3,7 @@ Sources consulted on the public web:
 https://scikit-learn.org/stable/modules/generated/sklearn.model_selection.TimeSeriesSplit.html
 https://bashtage.github.io/arch/doc/bootstrap/timeseries-bootstraps.html
 https://doi.org/10.2139/ssrn.2811989 (multiple testing motivation)
+Plateau selection idea: https://github.com/HendrikMS/imc-prosperity-3 (README read online).
 """
 
 import itertools
@@ -110,16 +111,64 @@ def _training_trials(prices, candidates, objective, eligibility, options, collec
     return rows, columns
 
 
+def plateau(rows):
+    """Re-rank scored rows by the mean score over adjacent grid points.
+
+    Neighbours share a name and every parameter but one, with no candidate between
+    them on that parameter. A candidate without neighbours keeps its own score.
+    """
+    rows = [dict(row) for row in rows]
+    links = [set() for _ in rows]
+    families = {}
+    for i, row in enumerate(rows):
+        spec = row["candidate"]
+        keys = tuple(sorted(k for k in spec if k != "name"))
+        if all(type(spec[k]) in (int, float) for k in keys):
+            families.setdefault((spec["name"], keys), []).append(i)
+    for (_, keys), members in families.items():
+        for axis in keys:
+            lines = {}
+            for i in members:
+                spec = rows[i]["candidate"]
+                rest = tuple(spec[k] for k in keys if k != axis)
+                lines.setdefault(rest, {}).setdefault(spec[axis], []).append(i)
+            for line in lines.values():
+                steps = [line[value] for value in sorted(line)]
+                for left, right in zip(steps, steps[1:]):
+                    for i in left:
+                        links[i].update(right)
+                    for j in right:
+                        links[j].update(left)
+    for i, row in enumerate(rows):
+        near = [rows[j]["score"] for j in sorted(links[i]) if rows[j]["score"] is not None]
+        row["neighbors"] = len(near)
+        row["neighbor_score"] = (
+            None if row["score"] is None else math.fsum([row["score"]] + near) / (len(near) + 1)
+        )
+    return sorted(
+        rows,
+        key=lambda row: (row["neighbor_score"] is not None, row["neighbor_score"]),
+        reverse=True,
+    )
+
+
 def compare(
     prices,
     candidates=DEFAULT_CANDIDATES,
     objective="utility",
     eligibility="from_start",
+    selection="best",
     **options,
 ):
-    """Rank from bar zero or the first joint fill opportunity, with stable ties."""
+    """Rank from bar zero or the first joint fill opportunity, with stable ties.
+
+    selection="plateau" orders by the neighbour-averaged score, see plateau().
+    """
+    if selection not in ("best", "plateau"):
+        raise ValueError("selection must be best or plateau")
     rows, _ = _training_trials(prices, candidates, objective, eligibility, options)
-    return sorted(rows, key=lambda row: (row["score"] is not None, row["score"]), reverse=True)
+    rows.sort(key=lambda row: (row["score"] is not None, row["score"]), reverse=True)
+    return plateau(rows) if selection == "plateau" else rows
 
 
 def walk_forward(
@@ -130,6 +179,7 @@ def walk_forward(
     gap=0,
     objective="utility",
     eligibility="from_start",
+    selection="best",
     **options,
 ):
     """Expanding training windows, unscored gap, flat-to-flat test blocks.
@@ -147,7 +197,9 @@ def walk_forward(
     for start in range(train + gap, len(prices) - test, test):
         stop = start + test
         end = start - gap
-        ranked = compare(prices[: end + 1], candidates, objective, eligibility, **options)
+        ranked = compare(
+            prices[: end + 1], candidates, objective, eligibility, selection, **options
+        )
         best = ranked[0]
         if best["status"] == "incomparable":
             raise ValueError("incomparable training fold: no common eligible intervals")
@@ -173,10 +225,14 @@ def walk_forward(
                 "stats": trial["stats"],
             }
         )
+        if selection == "plateau":
+            folds[-1].update(
+                train_neighbor_score=best["neighbor_score"], train_neighbors=best["neighbors"]
+            )
         changes.extend(trial["returns"])
         if trial["stats"]["bankrupt_at"] is not None:
             break
-    return {
+    out = {
         "folds": folds,
         "eligibility": eligibility,
         "fold_boundary": "flat_to_flat",
@@ -187,6 +243,9 @@ def walk_forward(
         "stats": performance(changes, options.get("periods", 1)),
         "unused_bars": len(prices) - 1 - folds[-1]["end"],
     }
+    if selection == "plateau":
+        out["selection"] = selection
+    return out
 
 
 def bootstrap(changes, block=5, samples=200, seed=42):
@@ -288,12 +347,15 @@ def experiment(
     seed=42,
     eligibility="from_start",
     reference_timing="precommitted",
+    selection="best",
     **options,
 ):
     """Validate a selection policy, stress its last pick on the SAME last fold."""
     if reference_timing not in ("precommitted", "selection_lag"):
         raise ValueError("reference_timing must be precommitted or selection_lag")
-    out = walk_forward(prices, train, test, candidates, gap, objective, eligibility, **options)
+    out = walk_forward(
+        prices, train, test, candidates, gap, objective, eligibility, selection, **options
+    )
     changes = out.pop("returns")
     last = out["folds"][-1]
     a, b = last["start"], last["end"]
