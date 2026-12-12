@@ -164,3 +164,28 @@ int main() {
 - `EwmaVariance(decay, initial_variance)`는 [EWMA 점화식](https://arch.readthedocs.io/en/latest/univariate/generated/arch.univariate.EWMAVariance.html) hₜ₊₁ = λhₜ + (1 − λ)εₜ²를 사용하며 0 ≤ λ < 1입니다.
 - `Garch11(omega, alpha, beta, initial_variance)`는 hₜ₊₁ = ω + αεₜ² + βhₜ를 사용합니다. ω > 0, α와 β ≥ 0, α + β < 1이어야 합니다. `long_run_variance()`는 ω / (1 − α − β)입니다. 갱신 후 `forecast(k)`는 k ≥ 1에 대해 t + k 한 구간의 기대 분산을 반환합니다. k가 커지면 장기 분산으로 수렴합니다. 다른 구간 분산은 합산하지 않으며 상태도 바꾸지 않습니다.
 - `Ar1::push(x)`는 지금까지 관측한 모든 쌍으로 xₜ = 절편 + φxₜ₋₁ + εₜ를 추정합니다. `pairs()`는 관측 쌍 수입니다. `push`와 `fit()`은 직전 값이 서로 다른 쌍이 두 개 이상 모일 때까지 빈 optional을 반환합니다. `Ar1Fit::half_life()`는 0 < φ < 1일 때만 관측 간격 단위로 log(0.5) / log(φ)를 반환합니다. 계수가 음수이면 충격의 부호가 교대로 바뀝니다. 예제의 추정 반감기는 한 구간입니다. 표본이 짧으면 추정이 불안정할 수 있습니다. 로컬에서 열람한 강의 자료 `kaist/lect/docs/quant/02_statistics_and_timeseries.md`의 AR(1)과 GARCH 절을 참고했습니다.
+
+## 팩터 순위와 정보계수
+
+의사결정 시점마다 한 행씩 계산하며 두 벡터의 종목 순서를 맞춥니다. 의사결정할 때 점수를 확정하고 이후 수익률 구간이 모두 지난 뒤에만 평가합니다. 로컬에서 열람한 강의 자료 `kaist/lect/docs/quant/04_factor_research.md`의 정보계수 개념을 활용했습니다.
+
+```cpp
+#include "apthq.hpp"
+#include <cassert>
+
+int main() {
+    using namespace apthq;
+    const std::vector<Real> scores{1, 1, 3};
+    auto w = rank_weights(scores);
+    assert(w[0] == -0.25L && w[1] == -0.25L && w[2] == 0.5L);
+
+    const std::vector<Real> realized{0.01L, 0.02L, 0.02L};
+    auto ic = rank_ic(scores, realized);
+    assert(ic && std::abs(*ic - 0.5L) < 1e-12L);
+}
+```
+
+- `average_ranks(values)`는 오름차순으로 안정 정렬하고 1부터 순위를 매긴 뒤 원래 종목 순서대로 반환합니다. 정확히 같은 값에는 평균 순위를 줍니다. 예제의 두 순위 벡터는 [1.5, 1.5, 3]과 [1, 2.5, 2.5]입니다. 미세한 잡음을 무시하려면 순위를 계산하기 전에 의도한 틱 정밀도로 반올림하세요.
+- `rank_weights(scores, gross=1)`는 순위에서 평균을 빼고 가중치 절댓값 합이 gross가 되도록 조정합니다. 순노출은 0이며 동점이면 가중치도 같습니다. 전 종목이 동점이면 현금을 유지합니다. 공매도 허용 여부를 확인하고 비용을 별도로 반영하세요.
+- `pearson_ic(scores, forward_returns)`는 선형 상관계수입니다. `rank_ic`는 두 순위 벡터의 피어슨 상관계수로 스피어만 상관계수를 구해 점수와 수익률 양쪽의 동점을 처리합니다. 종목이 두 개 미만이거나 한 벡터가 상수이면 둘 다 빈 optional을 반환합니다. 평균을 낼 때 계산 불가 날짜 수를 따로 집계하세요. 벡터 길이가 다르거나 유한하지 않은 값이 있으면 예외가 발생합니다. 결측값을 제거할 때 두 벡터에 같은 마스크를 적용하세요.
+- 정렬용 보조 메모리가 있으면 순위 계산에 시간 O(n log n), 공간 O(n)이 듭니다. 피어슨 상관계수에는 시간 O(n), 추가 공간 O(1)이 듭니다. 날짜별로 IC를 따로 계산하세요. 미래 수익률 측정 구간이 겹치면 연속된 IC가 서로 종속될 수 있습니다.

@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <deque>
 #include <limits>
+#include <numeric>
 #include <optional>
 #include <stdexcept>
 #include <utility>
@@ -542,6 +543,80 @@ public:
         return detail::finite(cash_ + position_ * detail::positive(mark));
     }
 };
+
+// Factor IC concepts from local pre-event course reading:
+// kaist/lect/docs/quant/04_factor_research.md, Information Coefficient.
+// Rank one cross-section, smallest first, preserving the input asset order.
+inline std::vector<Real> average_ranks(const std::vector<Real>& values) {
+    for (Real value : values) detail::finite(value);
+    std::vector<std::size_t> order(values.size());
+    std::iota(order.begin(), order.end(), std::size_t{0});
+    std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) {
+        return values[a] < values[b];
+    });
+    std::vector<Real> ranks(values.size());
+    for (std::size_t i = 0; i < order.size();) {
+        std::size_t j = i + 1;
+        while (j < order.size() && values[order[i]] == values[order[j]]) ++j;
+        const Real rank = (Real(i) + 1 + Real(j)) / 2;
+        while (i < j) ranks[order[i++]] = rank;
+    }
+    return ranks;
+}
+
+// A simple market-neutral baseline with equal allocations for tied scores.
+// A flat signal produces no positions, even when requested gross is positive.
+inline std::vector<Real> rank_weights(const std::vector<Real>& scores, Real gross = 1) {
+    detail::require(detail::finite(gross) >= 0, "negative gross exposure");
+    auto w = average_ranks(scores);
+    const Real mean = (Real(w.size()) + 1) / 2;
+    Real norm = 0;
+    for (auto& weight : w) {
+        weight -= mean;
+        norm += std::abs(weight);
+    }
+    if (norm > 0)
+        for (auto& weight : w) weight = (weight / norm) * gross;
+    return w;
+}
+
+// Scoring only. Forward returns must be observed over a completed horizon.
+inline std::optional<Real> pearson_ic(const std::vector<Real>& scores,
+                                      const std::vector<Real>& forward_returns) {
+    detail::require(scores.size() == forward_returns.size(), "IC dimension mismatch");
+    for (Real x : scores) detail::finite(x);
+    for (Real y : forward_returns) detail::finite(y);
+    if (scores.size() < 2) return std::nullopt;
+
+    // Shift before scaling for nearly equal large inputs. A zero pivot for a
+    // mixed-sign range prevents overflow when spanning both finite extremes.
+    auto normalize = [](const std::vector<Real>& a) {
+        auto [lo, hi] = std::minmax_element(a.begin(), a.end());
+        const Real pivot = *lo < 0 && *hi > 0 ? 0 : *lo;
+        const Real scale = std::max(pivot - *lo, *hi - pivot);
+        return [pivot, scale](Real x) { return scale ? (x - pivot) / scale : 0.0L; };
+    };
+    const auto sx = normalize(scores), sy = normalize(forward_returns);
+    Real mx = 0, my = 0, xx = 0, yy = 0, xy = 0;
+    for (std::size_t i = 0; i < scores.size(); ++i) {
+        const Real x = sx(scores[i]), y = sy(forward_returns[i]);
+        const Real dx = x - mx, dy = y - my;
+        mx += dx / (i + 1);
+        my += dy / (i + 1);
+        xx += dx * (x - mx);
+        yy += dy * (y - my);
+        xy += dx * (y - my);
+    }
+    if (xx <= 0 || yy <= 0) return std::nullopt;
+    return std::clamp(xy / std::sqrt(xx * yy), -1.0L, 1.0L);
+}
+
+// Spearman = Pearson on average ranks, including ties on either side.
+inline std::optional<Real> rank_ic(const std::vector<Real>& scores,
+                                   const std::vector<Real>& forward_returns) {
+    detail::require(scores.size() == forward_returns.size(), "IC dimension mismatch");
+    return pearson_ic(average_ranks(scores), average_ranks(forward_returns));
+}
 
 // Pre-event concept reference, read from the local course checkout:
 // kaist/lect/docs/quant/14_probability_and_market_games.md §§3,6,7.

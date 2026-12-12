@@ -324,6 +324,58 @@ static void forecasts() {
     }
 }
 
+static void factors() {
+    const std::vector<Real> x{4, -1, 4, 0, -1};
+    const std::vector<Real> tied{4.5L, 1.5L, 4.5L, 3, 1.5L};
+    assert(average_ranks(x) == tied);
+    assert(average_ranks({}).empty());
+    assert(average_ranks({-0.0L, 0.0L}) == std::vector<Real>({1.5L, 1.5L}));
+    assert(rank_weights(x, 2) == std::vector<Real>({0.5L, -0.5L, 0.5L, 0, -0.5L}));
+    assert(rank_weights({1,1}) == std::vector<Real>({0,0}));
+    assert(rank_weights({1,2}, 0) == std::vector<Real>({0,0}));
+    rejects([] { rank_weights({1,2}, -1); });
+    rejects([] { average_ranks({std::numeric_limits<Real>::quiet_NaN()}); });
+    rejects([] { rank_ic({1}, {1,2}); });
+    rejects([] { pearson_ic({1}, {std::numeric_limits<Real>::infinity()}); });
+    assert(!rank_ic({}, {}));
+    assert(!rank_ic({1}, {1}));
+    assert(!rank_ic({1,2}, {0,0}));
+    assert(!pearson_ic({0,0}, {1,2}));
+
+    // Tied scores and returns have different tie groups.
+    close_to(*rank_ic({1,1,3}, {1,2,2}), 0.5L);
+    close_to(*rank_ic({3,1,1}, {2,1,2}), 0.5L);
+    close_to(*rank_ic({1,1,3}, {5,5,1}), -1);
+    close_to(*rank_ic({4,1,7}, {16,1,49}), 1);
+    close_to(*rank_ic({1,2,3,4,5}, {2,1,3,4,5}), 0.9L);
+    const Real max = std::numeric_limits<Real>::max();
+    close_to(*pearson_ic({-max,0,max}, {1,0,-1}), -1);
+    const Real below = std::nextafter(max, 0.0L);
+    close_to(*pearson_ic({below,max}, {1,2}), 1);
+    close_to(*pearson_ic({1,2,3}, {1,3,2}), 0.5L);
+
+    std::mt19937 random(704);
+    for (int n = 2; n <= 64; ++n) {
+        std::vector<Real> a(n);
+        for (auto& value : a) value = random() % 7;
+        auto ranks = average_ranks(a);
+        auto weights = rank_weights(a);
+        Real net = 0, gross = 0;
+        for (int i = 0; i < n; ++i) {
+            Real rank = 1;
+            for (int j = 0; j < n; ++j) {
+                if (a[j] < a[i]) rank += 1;
+                if (a[j] == a[i] && j != i) rank += 0.5L;
+            }
+            close_to(ranks[i], rank);
+            net += weights[i];
+            gross += std::abs(weights[i]);
+        }
+        close_to(net, 0);
+        close_to(gross, rank_ic(a, a) ? 1 : 0);
+    }
+}
+
 static void metrics() {
     Performance p(100);
     assert(!p.sharpe());
@@ -348,6 +400,7 @@ int main() {
     passive();
     games();
     forecasts();
+    factors();
     metrics();
     std::cout << "apthq C++ tests passed\n";
 }

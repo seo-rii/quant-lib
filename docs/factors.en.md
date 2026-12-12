@@ -1,0 +1,48 @@
+# Cross-sectional factor diagnostics
+
+[한국어](factors.ko.md) · [Implementation](../apthq/factors.py) · [Tests](../tests/test_factors.py) · [Replay](research.en.md)
+
+Use `factor_report(prices, scores, horizons=(1, 5, 10), quantiles=3, lag=1)` to evaluate one score across instruments. Higher scores indicate a higher expected return. Supply two aligned time × asset matrices, oldest observation first and a fixed asset per column. Prices must be positive and finite. Scores may be signed. In Python, mark unavailable scores as `None`, including indicator warmup. Zero counts as a real observation.
+
+```python
+from apthq.factors import factor_report, ranks
+
+assert ranks([1, 2, 2, 3]) == [1.0, 2.5, 2.5, 4.0]
+prices = [[95, 102, 95, 97], [100]*4, [100, 110, 130, 140]]
+scores = [[1, 2, 2, 3], [1, 2, 2, 3], [1, 2, 2, 3]]
+out = factor_report(prices, scores, horizons=[1, 2], quantiles=2, lag=1)
+one = out["horizons"]["1"]
+assert one["ic_n"] == 1 and one["icir"] is None
+assert abs(one["spread"] - .2) < 1e-12
+assert out["horizons"]["2"]["rank_ic"] is None
+```
+
+### Interpret the example
+
+At time 0 you observe the scores. With lag 1, enter at time 1 and exit at time 2 for horizon 1. Gross individual returns are 0%, 10%, 30% and 40%. The two middle assets have tied scores, so each of the two buckets receives half of their combined weight. The low bucket earns 10% and the high bucket 30%. The spread is 20 percentage points. Only one forward window fits, so a sample standard deviation and ICIR are unavailable. The longer horizon has no observable return.
+
+## What the fields measure
+
+Each string key h in `horizons` uses forward simple returns P[t+lag+h]/P[t+lag] − 1 for scores at t. Set lag to zero only if the contemporaneous price can be used for execution. Forward returns are retrospective labels. Never use the diagnostics as features at t.
+
+| Field | Definition |
+|---|---|
+| `available_rows`, `missing_scores` | Number of possible decision dates for this horizon, and panel-wide missing score count at the top level |
+| `rank_ic`, `ic_n` | Equal-date mean of Spearman correlations between scores and future returns, and count of valid dates. Exclude missing scores, fewer than two assets and constant score or return vectors. |
+| `ic_sd`, `icir`, `hit_rate` | Sample deviation of daily or per-bar IC, mean IC divided by that deviation, and fraction of valid dates with positive IC. No annualization. Undefined ratios are null. |
+| `quantile_returns`, `spread`, `spread_n` | Equal-date average return per bucket, low to high, highest minus lowest and valid date count. Require at least as many valid scores as buckets and some score variation. Constant returns still contribute a zero spread. |
+| `signal_autocorrelation`, `autocorrelation_n` | Mean cross-sectional rank correlation of scores at t and t+h and valid pair count. Re-rank on the common available assets. This uses the entire score panel independently of execution lag. |
+
+`ranks(values)` takes finite numbers, retains original ordering and assigns the average of one-based tied ranks. IC is Pearson correlation of these ranks on **both** sides. Equal scores split every bucket boundary proportionally. If three assets form two buckets, each bucket has 1.5 units of weight. Permuting asset columns together preserves the statistics.
+
+Compare `rank_ic` across horizons for predictive decay. Separately, `signal_lag1` measures persistence of score ordering. `signal_half_life` is log(0.5)/log(signal_lag1) in observation intervals under an AR(1) approximation. It is defined only for a lag-one estimate strictly between zero and one and nonnegative, nonincreasing estimates at the other observed lags. It can change when horizons are added. Persistent scores can have poor predictive IC.
+
+## Practical checks
+
+Inspect sample counts and compare the same evaluation dates across candidate factors. Multi-period forward returns can overlap. ICIR is descriptive, and overlapping windows undermine independent-sample inference. Compare nonoverlapping decisions or resample contiguous blocks. Quantile spreads exclude costs, short constraints, capital normalization and turnover. Use `alpha_replay` for a net portfolio comparison or pass precomputed numeric scores to the `factor_report` tool. For missing scores use the Python interface.
+
+Allow 2–50,000 rows, at least two assets, up to 200,000 cells per matrix, 1–16 distinct positive integer horizons and 2–20 buckets. Rows × assets × horizon count must be at most 1,000,000. Ranking takes O(N log N) per cross-section.
+
+## Sources
+
+Pre-event reading of local `kaist/lect/docs/quant/04_factor_research.md` on signal decay and timing and `06_backtesting_and_diagnostics.md` on IC, ICIR and spread. The public [Alphalens performance reference](https://alphalens.ml4trading.io/api-reference.html#module-alphalens.performance) also describes rank IC and factor autocorrelation. Fractional tie handling and the half-life filter above specify this implementation.

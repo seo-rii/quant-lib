@@ -164,3 +164,28 @@ int main() {
 - `EwmaVariance(decay, initial_variance)` follows the [EWMA recurrence](https://arch.readthedocs.io/en/latest/univariate/generated/arch.univariate.EWMAVariance.html) hₜ₊₁ = λhₜ + (1 − λ)εₜ², with 0 ≤ λ < 1.
 - `Garch11(omega, alpha, beta, initial_variance)` uses hₜ₊₁ = ω + αεₜ² + βhₜ. Require ω > 0, α and β ≥ 0 and α + β < 1. `long_run_variance()` is ω / (1 − α − β). After an update, `forecast(k)` gives the expected variance of period t + k for k ≥ 1, converging toward the long-run value. It excludes other periods and leaves the state unchanged.
 - `Ar1::push(x)` fits xₜ = intercept + φxₜ₋₁ + εₜ to all pairs observed so far. `pairs()` counts pairs. Both `push` and `fit()` return an empty optional until at least two pairs have distinct lagged values. `Ar1Fit::half_life()` returns log(0.5) / log(φ) in observation intervals only for 0 < φ < 1. A negative coefficient implies alternating signs. The example's fitted half-life is one interval. A short sample can give unstable estimates. See the locally accessed course notes `kaist/lect/docs/quant/02_statistics_and_timeseries.md` on AR(1) and GARCH.
+
+## Factor ranks and information coefficients
+
+Use one row per decision time with the same asset order in both vectors. Freeze the scores when making the decision. Score them only after the entire forward return interval has elapsed. The example follows the IC concept in the locally accessed course chapter `kaist/lect/docs/quant/04_factor_research.md`.
+
+```cpp
+#include "apthq.hpp"
+#include <cassert>
+
+int main() {
+    using namespace apthq;
+    const std::vector<Real> scores{1, 1, 3};
+    auto w = rank_weights(scores);
+    assert(w[0] == -0.25L && w[1] == -0.25L && w[2] == 0.5L);
+
+    const std::vector<Real> realized{0.01L, 0.02L, 0.02L};
+    auto ic = rank_ic(scores, realized);
+    assert(ic && std::abs(*ic - 0.5L) < 1e-12L);
+}
+```
+
+- `average_ranks(values)` stably sorts from smallest to largest, assigns ranks starting at 1 and returns them in the original order. Exact ties share their mean rank. The two rank vectors above are [1.5, 1.5, 3] and [1, 2.5, 2.5]. Round noisy values to the intended tick precision before ranking.
+- `rank_weights(scores, gross=1)` centers the ranks and scales the sum of absolute weights to gross. It returns zero net exposure and equal weights for ties. A flat cross-section stays in cash. Check that short selling is allowed and account for costs separately.
+- `pearson_ic(scores, forward_returns)` computes linear correlation. `rank_ic` computes Spearman correlation by applying Pearson to both rank vectors. This handles ties in scores and returns. Both return an empty optional for fewer than two assets or a constant vector. Track the number of undefined dates separately when averaging. Mismatched lengths and nonfinite observations throw. Apply a shared mask for missing data.
+- Ranking uses O(n log n) time with auxiliary memory for the sort and O(n) space overall. Pearson uses O(n) time and O(1) additional space. Compute each date's IC separately. Overlapping forward intervals can make successive IC values dependent.

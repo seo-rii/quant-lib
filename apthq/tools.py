@@ -6,12 +6,15 @@ import math
 from datetime import datetime
 
 from . import (
+    alpha,
     autoreg,
     derivatives,
     execution,
+    factors,
     indicators,
     making,
     metrics,
+    multiple,
     portfolio,
     pricing,
     probability,
@@ -630,6 +633,73 @@ def volume_filter(prices, volume, train, return_q=0.9, low_q=0.05, high_q=0.2, o
     result["baseline"] = backtest(sample, [1.0] * len(sample), **_opts(options))["stats"]
     result["latest_target"] = path[-1]
     return result
+
+
+@_tool(
+    "alpha_replay",
+    "Causal formula on close and optional volume matrices. Same lag for factor diagnostics and net replay. Example rank(ret(close,5)).",
+    prices=MARKET,
+    expression=TEXT,
+    volume=MARKET,
+    horizons=_array(INT, 16),
+    options=OPTIONS,
+)
+def alpha_replay(
+    prices, expression, volume=None, horizons=None, quantiles=3, options=None, tail=3
+):
+    if not 1 <= tail <= 100:
+        raise ValueError("use 1..100 tail rows")
+    opts = _opts(options)
+    scores = alpha.formula(prices, expression, volume)
+    weights = alpha.factor_weights(
+        scores, opts.get("gross_limit", 1.0), opts.get("long_only", False)
+    )
+    report = factors.factor_report(
+        prices,
+        scores,
+        (1, 5, 10) if horizons is None else horizons,
+        quantiles,
+        opts.get("lag", 1),
+    )
+    return {
+        "report": report,
+        "scores": scores[-tail:],
+        "targets": weights[-tail:],
+        "stats": replay(prices, weights, **opts)["stats"],
+    }
+
+
+@_tool(
+    "factor_report",
+    "Forward rank IC and quantile spreads for aligned external scores.",
+    prices=MARKET,
+    scores=MARKET,
+    horizons=_array(INT, 16),
+)
+def factor_report(prices, scores, horizons=None, quantiles=3, lag=1):
+    return factors.factor_report(
+        prices, scores, (1, 5, 10) if horizons is None else horizons, quantiles, lag
+    )
+
+
+_tool(
+    "adjust_pvalues",
+    "Multiple comparisons via Holm, Bonferroni or Benjamini-Hochberg.",
+    pvalues=_array(NUM, 1024),
+    method=_enum("holm", "bonferroni", "bh"),
+)(multiple.adjust_pvalues)
+_tool(
+    "probabilistic_sharpe",
+    "Probability against a benchmark Sharpe. Use per-bar units.",
+    changes=SERIES,
+)(multiple.probabilistic_sharpe)
+_tool(
+    "deflated_sharpe",
+    "Selection-adjusted Sharpe probability. Supply all per-bar trial Sharpes.",
+    changes=SERIES,
+    trial_sharpes=_array(NUM, 4096),
+    effective_trials=INT,
+)(multiple.deflated_sharpe)
 
 
 def descriptors():
