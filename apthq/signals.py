@@ -1,6 +1,6 @@
 """Single-series strategies. Output[i] is a target after seeing close[i]."""
 
-# Original pre-event implementations. Public web references read 2026-12-12:
+# Original implementations. Public web references read 2026-12-12:
 # Moskowitz, Ooi & Pedersen, https://doi.org/10.1016/j.jfineco.2011.11.003
 # Moreira & Muir, https://www.nber.org/papers/w22208
 # ChartSchool, https://chartschool.stockcharts.com/table-of-contents/technical-indicators-and-overlays/

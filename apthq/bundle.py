@@ -30,7 +30,7 @@ MODULES = (
     "derivatives",
 )
 PACKAGE = Path(__file__).resolve().parent
-CREDIT = """# Uses pre-event tools from https://github.com/seo-rii/apth-quant
+CREDIT = """# Uses quant-lib from https://github.com/seo-rii/quant-lib
 # Prepared with Codex, bundled locally from Python sources.
 # Retain applicable sources. Add how you accessed them and any other material used.
 """

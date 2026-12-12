@@ -1,5 +1,5 @@
 """Discrete order helpers. Book rows are [price, units] from best to worst.
-Adapted independently after reading these pre-event public web sources:
+Adapted independently after reading these public web sources:
 Cont, Kukanov & Stoikov https://arxiv.org/abs/1011.6402
 Avellaneda & Stoikov https://math.nyu.edu/~avellane/HighFrequencyTrading.pdf
 """

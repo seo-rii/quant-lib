@@ -1,6 +1,6 @@
 """Long-only, immediate settlement ledger for one offline, ordered event session.
 
-Original pre-event implementation. Local quant study notes, chapters 8 (execution
+Original implementation. Local quant study notes, chapters 8 (execution
 and operations) and 18 (market data and trading systems), motivated partial fills,
 event deduplication, stale IDs and explicit reservation invariants.
 """

@@ -1,6 +1,6 @@
 """Conditional least squares and exact OU transitions on equally spaced data.
 
-Pre-event reading via locally archived Udemy course 1422920 sections 15–18 and 24
+Background reading via locally archived Udemy course 1422920 sections 15–18 and 24
 and kaist/lect/docs/quant/02_statistics_and_timeseries.md (AR and OU).
 Two-stage MA approximation inspired by Hannan and Rissanen (1982),
 https://doi.org/10.1093/biomet/69.1.81 . All implementations are independent.

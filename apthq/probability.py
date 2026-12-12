@@ -1,4 +1,4 @@
-"""Probability games. Pre-event local Quant chapter 14, sections 3–5 and 7.
+"""Probability games. Local Quant chapter 14, sections 3–5 and 7.
 Beta-binomial PMF checked via https://docs.scipy.org/doc/scipy/tutorial/stats/discrete_betabinom.html
 Original implementations. Weights, values and observation likelihoods share state order.
 """

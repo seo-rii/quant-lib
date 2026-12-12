@@ -1,5 +1,5 @@
 """European Black-Scholes-Merton analytics with continuous carry.
-Pre-event web reading on dividend-adjusted formulas and log-optimal sizing:
+Web reading on dividend-adjusted formulas and log-optimal sizing:
 https://formal-applied-math.github.io/formal-mathfin/m/MathFin.Models.BlackScholes.DividendsGreeks.html
 https://www.web.stanford.edu/~boyd/papers/kelly.html
 """

@@ -1,4 +1,4 @@
-"""Pre-event research workflow from local Quant chapters 3, 6 and 17."""
+"""Research workflow from local Quant chapters 3, 6 and 17."""
 
 from .backtest import backtest
 from .metrics import _numbers

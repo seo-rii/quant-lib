@@ -1,4 +1,4 @@
-"""Passive price-time replay. Local pre-event reading: Quant chapter 15,
+"""Passive price-time replay. Local reading: Quant chapter 15,
 Order book and market making, sections 6–8. Original implementation.
 """
 

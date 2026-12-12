@@ -1,4 +1,4 @@
-"""Local CLI for the contest preparation toolkit."""
+"""Local CLI for quant-lib."""
 
 import argparse
 import csv

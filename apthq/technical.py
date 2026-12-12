@@ -1,9 +1,9 @@
 """Causal rules for completed bars. All output indices denote observation times.
 
-Concepts read before the event from archived Udemy captions and notebooks.
+Concepts read from archived Udemy captions and notebooks.
 5267590 Algorithmic Trading Strategies in Python, lessons 48–49, 60, 64–65.
 4292024 Cryptocurrency Algorithmic Trading, lessons 138 and 146–147.
-Wilder smoothing checked via ChartSchool on the public web during preparation:
+Wilder smoothing checked via ChartSchool on the public web:
 https://chartschool.stockcharts.com/table-of-contents/technical-indicators-and-overlays/technical-indicators/average-directional-index-adx
 """
 

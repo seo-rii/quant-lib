@@ -1,6 +1,6 @@
-"""Weight-based replay on synchronous close prices, separate from the official judge.
+"""Weight-based simulation on synchronous close prices.
 
-Pre-event study of local Quant chapter 6 and the public market impact discussion
+Study of local Quant chapter 6 and the public market impact discussion
 https://arxiv.org/abs/1412.2152 motivates a configurable square-root stress scenario.
 """
 

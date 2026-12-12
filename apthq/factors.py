@@ -1,6 +1,6 @@
 """Cross-sectional signal diagnostics for pre-aligned time-by-asset panels.
 
-Independent implementation. Pre-event reading via local kaist/lect/docs/quant/
+Independent implementation. Background reading via local kaist/lect/docs/quant/
 04_factor_research.md and 06_backtesting_and_diagnostics.md. Public web reference
 https://alphalens.ml4trading.io/api-reference.html (IC and rank autocorrelation).
 """

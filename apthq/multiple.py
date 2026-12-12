@@ -1,6 +1,6 @@
 """Selection diagnostics for a prespecified family of tests and per-bar Sharpe ratios.
 
-Original pre-event implementations informed by local quant study notes, chapters 3
+Original implementations informed by local quant study notes, chapters 3
 (validation) and 17 (experiment logs), and these web references:
 https://www.statsmodels.org/stable/generated/statsmodels.stats.multitest.multipletests.html
 https://stat.ethz.ch/R-manual/R-devel/library/stats/html/p.adjust.html

@@ -1,9 +1,9 @@
 """European option and fixed-income simulations for synthetic markets.
-Original pre-event code after reading local Udemy course materials.
+Original code after reading local Udemy course materials.
 1913642 Financial Derivatives, lessons 110 and 126 (parity, discrete hedging).
 1350350 Quantitative Finance, lessons 92–94 and 109–113 (Monte Carlo, Vasicek).
 3613634 Fixed Income Analytics, lessons 58, 62 and 71 (DV01, duration, convexity).
-Vasicek cross-check via the public web during preparation:
+Vasicek cross-check via the public web:
 https://formal-applied-math.github.io/formal-mathfin/m/MathFin.Models.Rates.VasicekBondPrice.html
 """
 

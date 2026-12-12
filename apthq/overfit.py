@@ -1,6 +1,6 @@
 """Combinatorially symmetric cross-validation of precomputed strategy returns.
 
-Independent pre-event implementation after reading local Quant chapters
+Independent implementation after reading local Quant chapters
 03_validation_and_leakage.md and 17_systematic_research_engineering.md
 and Bailey, Borwein, López de Prado & Zhu via the authors' public paper:
 https://www.davidhbailey.com/dhbpapers/backtest-prob.pdf

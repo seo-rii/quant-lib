@@ -1,6 +1,6 @@
 """Randomize the signs of a single market's simple returns, rerunning a fixed search.
 
-Pre-event sources: local quant study notes chapter 17, synthetic null section.
+Sources: local quant study notes chapter 17, synthetic null section.
 Public web reading on finite-sample p-values and numerical ties:
 https://pubmed.ncbi.nlm.nih.gov/21044043/
 https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.permutation_test.html

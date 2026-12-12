@@ -1,5 +1,5 @@
 """Restricted causal factor formulas. No evaluation of Python code.
-Design reading before the event: local Quant chapters 4 and 17.
+Design references: local Quant chapters 4 and 17.
 """
 
 import ast

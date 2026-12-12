@@ -1,5 +1,5 @@
 """Performance of simple (decimal) interval returns. No annualization by default.
-Read during pre-event preparation: Lo, The Statistics of Sharpe Ratios (2002)
+Source consulted online: Lo, The Statistics of Sharpe Ratios (2002)
 https://rpc.cfainstitute.org/research/financial-analysts-journal/2002/the-statistics-of-sharpe-ratios
 """
 

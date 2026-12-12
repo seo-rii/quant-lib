@@ -1,8 +1,8 @@
 #ifndef APTHQ_HPP_INCLUDED
 #define APTHQ_HPP_INCLUDED
 
-// Original pre-event implementation created with Codex. Access via the local
-// checkout of https://github.com/seo-rii/apth-quant (cpp/apthq.hpp).
+// Original implementation created with Codex. Access via the local
+// checkout of https://github.com/seo-rii/quant-lib (cpp/apthq.hpp).
 // Concept sources were consulted online in preparation and are linked below.
 // Keep applicable credits and add actual source/access details for your code.
 
@@ -476,7 +476,7 @@ inline Units cash_order(Units request, Real price, Real free_cash, Units free_st
     return sign * low * lot;
 }
 
-// Pre-event concept reference, read from the local course checkout:
+// Concept reference, read from the local course checkout:
 // kaist/lect/docs/quant/15_order_book_and_market_making.md §§3,6.
 // Worst-case inventory assumes all active orders of either side can fill.
 // Active bids/asks are unsigned sizes, including pending cancels until ACK.
@@ -606,7 +606,7 @@ public:
     }
 };
 
-// Factor IC concepts from local pre-event course reading:
+// Factor IC concepts from local course reading:
 // kaist/lect/docs/quant/04_factor_research.md, Information Coefficient.
 // Rank one cross-section, smallest first, preserving the input asset order.
 inline std::vector<Real> average_ranks(const std::vector<Real>& values) {
@@ -680,7 +680,7 @@ inline std::optional<Real> rank_ic(const std::vector<Real>& scores,
     return pearson_ic(average_ranks(scores), average_ranks(forward_returns));
 }
 
-// Pre-event concept reference, read from the local course checkout:
+// Concept reference, read from the local course checkout:
 // kaist/lect/docs/quant/14_probability_and_market_games.md §§3,6,7.
 // Fixed categorical state. Keep log probabilities between observations so
 // that a very unlikely hypothesis can recover after contradictory evidence.

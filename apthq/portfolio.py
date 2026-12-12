@@ -1,6 +1,6 @@
 """Multi-asset tools. Rows are observations in time order, columns are assets.
 
-Original implementations prepared before the event. References consulted online
+Original implementations. References consulted online
 via public papers/abstracts during preparation (see docs/portfolio.en.md).
 Portfolio selection: https://doi.org/10.1111/j.1540-6261.1952.tb01525.x
 Shrinkage motivation: https://ledoit.net/honey.pdf

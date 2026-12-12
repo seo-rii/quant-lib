@@ -1,5 +1,5 @@
 """Conditional variance for zero-mean returns, computed after each observation.
-Pre-event reading: local Quant 2, Udemy Time Series Analysis in Python 77/94,
+References: local Quant 2, Udemy Time Series Analysis in Python 77/94,
 https://arch.readthedocs.io/en/stable/univariate/univariate_volatility_modeling.html
 """
 

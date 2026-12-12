@@ -156,7 +156,7 @@ assert len(experiment(p,40,20)['folds'])==2
             script.write_text(source, encoding="utf-8")
             bundle(script, out)
             subprocess.run([sys.executable, "-I", str(out)], cwd=tmp, check=True)
-            self.assertIn("github.com/seo-rii/apth-quant", out.read_text(encoding="utf-8"))
+            self.assertIn("github.com/seo-rii/quant-lib", out.read_text(encoding="utf-8"))
 
     def test_reject_unsupported(self):
         with tempfile.TemporaryDirectory() as tmp:

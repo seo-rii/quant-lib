@@ -1,5 +1,5 @@
 """Bounded experiments for one local process. Models are fixed, causal rules.
-Sources consulted on the public web before the event:
+Sources consulted on the public web:
 https://scikit-learn.org/stable/modules/generated/sklearn.model_selection.TimeSeriesSplit.html
 https://bashtage.github.io/arch/doc/bootstrap/timeseries-bootstraps.html
 https://doi.org/10.2139/ssrn.2811989 (multiple testing motivation)

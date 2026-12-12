@@ -1,5 +1,5 @@
 // Local demonstration only. Replace I/O and constraints for the given problem.
-// Uses pre-event cpp/apthq.hpp from https://github.com/seo-rii/apth-quant
+// Uses cpp/apthq.hpp from https://github.com/seo-rii/quant-lib
 // via a local clone. Add actual access details and any other sources used.
 #include "apthq.hpp"
 #include <iostream>

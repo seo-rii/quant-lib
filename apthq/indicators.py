@@ -1,6 +1,6 @@
 """Causal indicators. Each batch output is aligned to its input, with None during warmup."""
 
-# Pre-event reference reading via public web, 2026-12-12. Independent Python code.
+# Reference reading via public web, 2026-12-12. Independent Python code.
 # ChartSchool, https://chartschool.stockcharts.com/table-of-contents/technical-indicators-and-overlays/
 # technical-overlays/{moving-averages-simple-and-exponential,bollinger-bands,
 # price-channels,kaufmans-adaptive-moving-average-kama}

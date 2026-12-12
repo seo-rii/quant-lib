@@ -1,6 +1,6 @@
 """Finite-horizon stopping and binary forecast diagnostics.
 
-Original pre-event work after reading local kaist/lect/docs/quant/
+Original work after reading local kaist/lect/docs/quant/
 14_probability_and_market_games.md sections 3, 4 and 6, plus archived
 Udemy 3247064 Bayesian Statistics notes on Beta-binomial conjugacy.
 """
