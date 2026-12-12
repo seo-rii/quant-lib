@@ -36,7 +36,9 @@ assert len(path["rows"]) == 180 and len(path["targets"]) == 300
 | `ratio` | Baseline β = 1. Center and scale the log ratio by formation mean and sample SD. |
 | `fixed` | Formation OLS coefficients and residual standard error, frozen. |
 | `rolling` | OLS on [t−window, t), excluding the current row. Window defaults to 40 and must be 8–F. Trading rows × window ≤ 2 million. |
-| `kalman` | Use the pre-update hedge and the innovation divided by its predictive SD. The updated coefficients inform the next bar. |
+| `kalman` | Use the pre-update hedge. z is the innovation divided by the root mean square of earlier innovations. The updated coefficients inform the next bar. |
+
+`z_scale` sets the scale of the Kalman z. The default `"empirical"` starts from the sum of squared innovations of one filter pass over the formation rows, divided by F−2, and then updates an exponential mean with weight 1/F from innovations before t only. Each row reports it as `innovation_scale`. `"model"` divides by the model predictive deviation √`innovation_variance`. That value depends on q and r: on synthetic cointegrated data the z deviation was only 0.36–0.71, so `entry=2` rarely opened a trade. The default scale gives 0.94–1.04. Coefficients and `innovation_variance` are identical under both.
 
 The two OLS approaches use the residual error scale with n−2 degrees of freedom. A nearly constant log X or degenerate regression residuals cause an explicit error. Each method in `pairs_lab` reports `replay` statistics, beta diagnostics, maximum |z| and maximum absolute net weight. Keep a separate final sample if choosing a method from these results.
 

@@ -236,6 +236,8 @@ assert tail["tail_mass"] == 4 and abs(tail["minimum"] - 0.2) < 1e-12
 
 `bl_cost_aware`는 Black–Litterman 사후 평균을 비용 최적화의 μ로 사용합니다. `current`는 거래 직전 시가로 평가한 비중입니다. 체결이 지연되면 비중 결정 시점까지 관찰한 보유분만 최적화에 씁니다. 실제 체결에는 체결 시점까지의 가격 변동을 반영합니다. 전망을 생략하면 사전 평균이 유지되고 벌점이 0이면 일반 사후 평균 배분과 같아집니다. 벌점이 충분히 크면 제약을 충족하는 기존 비중을 유지할 수 있습니다.
 
+`compare_allocations`의 `equivalent`는 모든 구간에서 비중이 1e-6 이내로 같은 방식의 묶음입니다. 기본 인자에서는 전망이 없는 `black_litterman`이 `equal`과, 기대수익률과 벌점이 없는 `cost_aware`가 `min_variance`와 같으므로 `[["equal", "black_litterman"], ["min_variance", "cost_aware"]]`가 나옵니다. 같은 묶음은 한 결과로 세고, 구분하려면 `views`나 `cost_bps`를 주세요.
+
 d = w − current일 때 γwᵀΣw/2 − μᵀw + Σ[bᵢ max(dᵢ,0) + sᵢ max(−dᵢ,0) + kᵢ |dᵢ|^1.5]를 최소화합니다. `buy_cost_bps`, `sell_cost_bps`, `impact_bps`는 `optimize_portfolio`에 직접 전달하거나 보고서와 비교 함수의 `optimizer_costs`에 넣습니다. 음수가 아닌 단일 값 또는 종목별 벡터를 받아 10,000으로 나눕니다. 매수·매도 비용이 생략되면 해당 방향에 `cost_bps`를 쓰고 충격 비용의 기본값은 0입니다. 좌우 미분을 구분하며 비선형 비용에는 단조 방향미분의 근을 이분법으로 구합니다. [두 종목 격자 검사](../tests/test_policies.py)에서 목적함수를 독립적으로 계산합니다.
 
 충격 계수는 포트폴리오 비중 한 단위 기준입니다. [리플레이의 제곱근 충격](costs.ko.md)과 특정 자산가치에서 일치시키려면 자산가치와 ADV의 단위를 맞춘 뒤 k의 bp 값으로 impact_bps_at_adv × √(자산가치 / ADV)를 넣습니다. 자산가치가 달라지면 고정 계수는 근삿값입니다. 최적화의 `estimated_cost`는 `linear_cost`와 `impact_cost`로 나뉩니다. 실제 리플레이 비용은 `options`에 따라 한 번만 차감합니다. 예제의 부분 조정은 회전율을 제한해 목표까지 절반만 이동합니다. 모든 주문이 같은 비율로 체결된다고 가정하는 간이 규칙이므로 실제 대기열의 체결을 예측하지는 않습니다.

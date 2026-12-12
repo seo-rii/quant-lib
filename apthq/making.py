@@ -25,12 +25,17 @@ def passive_replay(
     clock="event",
     cancel_policy="event",
     cancel_ratio=None,
+    trade_through=False,
 ):
     """Replay one instrument. Events provide the resting side and the current mid.
 
     One own order per level. A reduce event is external cancellation volume.
     Future mids enter only the final, retrospective markout calculation.
+    A trade fills the own order at exactly its price. With trade_through it first
+    fills own orders at better prices on that side, each at its own price.
     """
+    if type(trade_through) is not bool:
+        raise ValueError("trade_through must be boolean")
     _market_units(inventory_limit)
     _numbers([maker_bps, cancel_fraction, initial_cash])
     horizons = tuple(_market_units(h) for h in horizons)
@@ -120,10 +125,10 @@ def passive_replay(
             if cancel_policy == "carry":
                 active[oid]["cancel_remainder"] = 0
             continue
-        if level not in levels:
-            continue
-        order = levels[level]
         if kind == "reduce":
+            if level not in levels:
+                continue
+            order = levels[level]
             credit, rem = divmod(
                 units * numerator + order.get("cancel_remainder", 0), denominator
             )
@@ -131,33 +136,46 @@ def passive_replay(
             if cancel_policy == "carry":
                 order["cancel_remainder"] = rem if order["ahead"] else 0
             continue
-        before = min(order["ahead"], units)
-        order["ahead"] -= before
-        if cancel_policy == "carry" and not order["ahead"]:
-            order["cancel_remainder"] = 0
-        take = min(units - before, order["remaining"])
-        if not take:
-            continue
-        order["remaining"] -= take
-        pending[side] -= take
-        filled += take
-        position += sign * take
-        peak = max(peak, abs(position))
-        fee = take * price * maker_bps / 10000
-        fees += fee
-        cash -= sign * take * price + fee
-        fills.append(
-            {
-                "id": order["id"],
-                "event": index,
-                "price": price,
-                "side": side,
-                "units": take,
-                "spread_capture": sign * (mid - price),
-            }
-        )
-        if not order["remaining"]:
-            del active[order["id"]], levels[level]
+        if trade_through:
+            # Price priority: an aggressor reaching this price passed better own quotes.
+            reached = sorted(
+                (o for o in active.values() if o["side"] == side),
+                key=lambda o: -sign * o["price"],
+            )
+            reached = [o for o in reached if sign * (o["price"] - price) >= 0]
+        else:
+            reached = [levels[level]] if level in levels else []
+        left = units
+        for order in reached:
+            before = min(order["ahead"], left)
+            order["ahead"] -= before
+            if cancel_policy == "carry" and not order["ahead"]:
+                order["cancel_remainder"] = 0
+            take = min(left - before, order["remaining"])
+            left -= before + take
+            if not take:
+                continue
+            own = order["price"]
+            order["remaining"] -= take
+            pending[side] -= take
+            filled += take
+            position += sign * take
+            peak = max(peak, abs(position))
+            fee = take * own * maker_bps / 10000
+            fees += fee
+            cash -= sign * take * own + fee
+            fills.append(
+                {
+                    "id": order["id"],
+                    "event": index,
+                    "price": own,
+                    "side": side,
+                    "units": take,
+                    "spread_capture": sign * (mid - own),
+                }
+            )
+            if not order["remaining"]:
+                del active[order["id"]], levels[side, own]
     sums = {str(h): 0.0 for h in horizons}
     counts = {str(h): 0 for h in horizons}
     for fill in fills:

@@ -205,6 +205,7 @@ OPTIONS = _obj(
         "adv": {"anyOf": [NUM, _array(NUM, 32)]},
         "slippage_bps": NUM,
         "borrow_bps": NUM,
+        "financing_bps": NUM,
         "periods": NUM,
         "gross_limit": NUM,
         "band": NUM,
@@ -607,6 +608,7 @@ PASSIVE_EVENT = _obj(
     cancel_policy=_enum("event", "carry"),
     cancel_ratio=_array(INT, 2),
     horizons=_array(INT, 16),
+    trade_through=BOOL,
 )
 def passive_replay(
     events,
@@ -618,6 +620,7 @@ def passive_replay(
     clock="event",
     cancel_policy="event",
     cancel_ratio=None,
+    trade_through=False,
 ):
     result = making.passive_replay(
         events,
@@ -629,6 +632,7 @@ def passive_replay(
         clock,
         cancel_policy,
         cancel_ratio,
+        trade_through,
     )
     for key in ("open_orders", "fills"):
         result[key + "_count"] = len(result[key])
@@ -1156,6 +1160,7 @@ _tool(
     y=PRICE,
     x=PRICE,
     options=OPTIONS,
+    z_scale=_enum("empirical", "model"),
 )(pairs.pairs_lab)
 _tool(
     "post_only_quote",

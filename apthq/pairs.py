@@ -160,7 +160,14 @@ def pair_weights(beta, side=1.0, mode="log", price_y=None, price_x=None, gross=1
 
 
 def _pair_filter(
-    ly, lx, formation, process_variance, observation_variance, keep_covariance=False
+    ly,
+    lx,
+    formation,
+    process_variance,
+    observation_variance,
+    keep_covariance=False,
+    z_scale="empirical",
+    first=None,
 ):
     """Two random-walk coefficients in standardized formation log-X coordinates."""
     q, r = _numbers([process_variance, observation_variance])
@@ -168,6 +175,16 @@ def _pair_filter(
         raise ValueError(
             "nonnegative state variance and positive observation variance required"
         )
+    if z_scale not in ("empirical", "model"):
+        raise ValueError("z_scale must be empirical or model")
+    level = None
+    if z_scale == "empirical" and first is None:
+        # The model variance depends on q and r, which are rarely the true noise
+        # levels. Start from the formation innovations and track their mean square.
+        fitted = _pair_filter(ly, lx, formation, q, r, False, "model", 0)[0]
+        level = math.fsum(v["spread"] ** 2 for v in fitted) / (formation - 2)
+        if not level > 0:
+            raise ValueError("constant formation innovations, use z_scale model")
     initial, _ = _pair_ols(ly[:formation], lx[:formation])
     center = fmean(lx[:formation])
     scale = math.sqrt(fmean((v - center) ** 2 for v in lx[:formation]))
@@ -178,7 +195,7 @@ def _pair_filter(
     p00, p01, p11 = r / formation, 0.0, r / formation
     rows = []
     states = []
-    for t in range(formation, len(ly)):
+    for t in range(*((formation, len(ly)) if first is None else (first, formation))):
         u = (lx[t] - center) / scale
         innovation = ly[t] - a - b * u
         p00 += q
@@ -192,9 +209,13 @@ def _pair_filter(
             "beta": b / scale,
             "intercept": a - b / scale * center,
             "spread": innovation,
-            "z": innovation / math.sqrt(s),
+            "z": innovation / math.sqrt(s if level is None else level),
             "innovation_variance": s,
         }
+        if level is not None:
+            # Only innovations before t enter the scale used at t.
+            row["innovation_scale"] = math.sqrt(level)
+            level += (innovation * innovation - level) / formation
         a += k0 * innovation
         b += k1 * innovation
         # Joseph covariance update (I-KH)P(I-KH)' + KRK'.
@@ -212,17 +233,27 @@ def _pair_filter(
     return rows, states, center, scale
 
 
-def kalman_filter(y, x, formation=60, process_variance=1e-5, observation_variance=1e-4):
-    """One row per index t >= formation. Unprefixed beta is known before t."""
+def kalman_filter(
+    y, x, formation=60, process_variance=1e-5, observation_variance=1e-4, z_scale="empirical"
+):
+    """One row per index t >= formation. Unprefixed beta is known before t.
+
+    z divides the innovation by the root mean square of earlier innovations, started
+    on the formation rows. z_scale="model" divides by the model standard deviation.
+    """
     ly, lx = _pair_logs(y, x, formation)
-    return _pair_filter(ly, lx, formation, process_variance, observation_variance)[0]
+    return _pair_filter(
+        ly, lx, formation, process_variance, observation_variance, False, z_scale
+    )[0]
 
 
 def kalman_smoother(y, x, formation=60, process_variance=1e-5, observation_variance=1e-4):
     """Offline RTS means. These estimates condition on future data, never trade them."""
     ly, lx = _pair_logs(y, x, formation)
     q = process_variance
-    _, states, center, scale = _pair_filter(ly, lx, formation, q, observation_variance, True)
+    _, states, center, scale = _pair_filter(
+        ly, lx, formation, q, observation_variance, True, "model"
+    )
     if not states:
         return []
     sa, sb = states[-1][:2]
@@ -251,6 +282,7 @@ def pair_path(
     method="fixed",
     process_variance=1e-5,
     observation_variance=1e-4,
+    z_scale="empirical",
 ):
     """Causal log-spread paths and exposure targets. The formation prefix is flat."""
     ly, lx = _pair_logs(y, x, formation)
@@ -265,7 +297,9 @@ def pair_path(
     if method == "rolling" and (n - formation) * window > 2000000:
         raise ValueError("limit trading rows × rolling window to 2M")
     if method == "kalman":
-        rows = _pair_filter(ly, lx, formation, process_variance, observation_variance)[0]
+        rows = _pair_filter(
+            ly, lx, formation, process_variance, observation_variance, False, z_scale
+        )[0]
     else:
         if method == "ratio":
             spreads = [a - b for a, b in zip(ly[:formation], lx[:formation])]
@@ -316,6 +350,7 @@ def pairs_lab(
     simulations=199,
     seed=42,
     options=None,
+    z_scale="empirical",
 ):
     """Holdout replay of a ratio baseline and three hedge models on the same costs."""
     _pair_logs(y, x, formation)
@@ -330,7 +365,16 @@ def pairs_lab(
     report = {}
     for method in ("ratio", "fixed", "rolling", "kalman"):
         path = pair_path(
-            y, x, formation, window, entry, exit, method, process_variance, observation_variance
+            y,
+            x,
+            formation,
+            window,
+            entry,
+            exit,
+            method,
+            process_variance,
+            observation_variance,
+            z_scale,
         )
         result = replay(prices, path["targets"][formation:], **settings)
         rows = path["rows"]

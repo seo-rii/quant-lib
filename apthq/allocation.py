@@ -796,11 +796,26 @@ def compare_allocations(
         "oos_start": start,
         "oos_end": end,
         "unused_bars": len(data) - 1 - end,
+        "equivalent": _al_same(paths),
         "methods": {
             key: _al_evaluate(market, paths[key], details[key], test, settings)
             for key in methods
         },
     }
+
+
+def _al_same(paths, tol=1e-6):
+    """Groups of methods whose weights agree in every fold, so they are one result."""
+    groups = []
+    for name, path in paths.items():
+        for group in groups:
+            other = paths[group[0]]
+            if all(abs(a - b) <= tol for u, v in zip(path, other) for a, b in zip(u, v)):
+                group.append(name)
+                break
+        else:
+            groups.append([name])
+    return [group for group in groups if len(group) > 1]
 
 
 def hrp_sensitivity(cov, current=None, permutations=None):

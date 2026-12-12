@@ -46,7 +46,8 @@ class ARTests(unittest.TestCase):
         x = [a + 0.45 * b for a, b in zip(noise[1:], noise)]
         out = arima_forecast(x, p=0, q=1, steps=3)
         self.assertAlmostEqual(out["ma"][0], 0.45, delta=0.1)
-        self.assertEqual(out["nobs"], len(x) - 6)
+        # First-stage AR(35) for 2999 rows, then one lagged innovation.
+        self.assertEqual(out["nobs"], len(x) - 36)
         self.assertEqual(out["forecast"][1:], [out["intercept"]] * 2)
 
     def test_bad_rank_and_work_limit(self):
