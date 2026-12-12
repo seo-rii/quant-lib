@@ -14,6 +14,8 @@
   "portfolio_replay": {"prices":"@close,peer","method":"pair","params":{"window":20,"entry":1.8,"exit":0.5}},
   "book": {"bids":[[99,6],[98,3]],"asks":[[101,2]],"previous":[99,3,102,5]},
   "book_replay": {"snapshots":[{"bids":[[99,4]],"asks":[[101,2]]},{"bids":[[100,4]],"asks":[[102,2]]},{"bids":[[103,1]],"asks":[[104,4]]}],"targets":[{"units":5,"limit":102},{"units":0},{"units":0}],"cash":1000,"max_units":5,"lag":1},
+  "passive_replay": {"events":[{"kind":"place","mid":100,"id":"b","side":"buy","price":99,"units":5,"ahead":2},{"kind":"trade","mid":100,"side":"buy","price":99,"units":4},{"kind":"cancel","id":"b","mid":98}],"inventory_limit":5,"horizons":[1]},
+  "hedge_order": {"spot_units":34,"spot":100,"future":100,"future_multiplier":10,"filled":-2},
   "sweep": {"levels":[[101,2],[102,3],[103,6]],"quantity":8,"limit":102,"fee_bps":2},
   "maker_quote": {"mid":100,"inventory":2,"sigma":1.5,"horizon":1,"gamma":0.1,"intensity":1.5,"tick":0.05,"inventory_limit":5},
   "target_order": {"equity":10000,"cash":5000,"position":50,"weight":0.6,"bid":99,"ask":101,"max_units":80,"lot":5},

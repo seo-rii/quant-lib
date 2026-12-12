@@ -77,3 +77,31 @@ int main() {
 - `sweep(levels, quantity, limit=std::nullopt, fee_bps=0)`은 즉시 체결 후 잔량 취소 주문을 모의 실행합니다. 매수(+)에는 오름차순 매도 호가, 매도(−)에는 내림차순 매수 호가를 사용합니다. 가격 중복을 허용하지 않으며 지정가와 같은 가격도 체결됩니다. 수량이 0이 아니면 전체 호가를 검증하므로 O(호가 수)입니다. 64비트 정수 최솟값은 거부합니다. 호가 배열은 바뀌지 않으므로 소진한 물량을 중복 사용하지 마세요. 대기 순서, 취소, 시장 충격, 지연과 수수료 반올림은 문제에 맞게 구현하세요.
 - `Fill`에는 부호 있는 체결 수량 `quantity`, 절댓값 기준 거래 대금 `notional`, 수수료 `fee`가 있습니다. `vwap()`은 미체결 시 0, `cash_change()`는 수수료를 반영한 현금 변동액입니다. 단일 종목용 `Ledger(cash, position=0)`는 `apply(fill)`, `position()`, `cash()`, `equity(mark)`를 제공하며 차입을 제한하지 않습니다.
 - `Performance(initial)`에는 양의 초기 평가액을 넣습니다. 같은 간격으로 `push(equity)`에 양의 평가액을 넣으면 단순수익률을 반환합니다. 관측 수 `count()`, 누적수익률 `total_return()`, 양의 비율로 표현한 낙폭 `drawdown()`과 최대 낙폭 `max_drawdown()`, 구간별 표본 표준편차 `volatility()`를 조회합니다. 파산 처리는 호출 측에서 담당합니다. `sharpe(periods=1, rf_per_period=0)`은 optional [샤프 비율](https://web.stanford.edu/~wfsharpe/art/sr/sr.htm)을 반환하며 변동성이 0이면 값이 없습니다. 계산식은 (평균 수익률 − 구간별 고정 기준 수익률) × √periods / 표본 표준편차입니다. 연율화는 수익률의 자기상관이 충분히 작고 연간 동일 길이 구간 수를 아는 경우에 사용하세요. 시간 단위가 불명확하면 periods를 1로 둡니다.
+
+## 가격·시간 우선순위에 따른 지정가 체결
+
+로컬에서 열람한 강의 자료 `kaist/lect/docs/quant/15_order_book_and_market_making.md`의 3절과 6절을 참고해 선입선출 대기열을 근사합니다. 주문당 메모리와 이벤트별 처리 시간은 O(1)입니다. 아래 예제에서 100틱에 매수 5개를 올릴 때 앞에 8개가 있습니다. 이후 취소와 거래로 선행 잔량을 소진하고 2개가 체결되면 나머지 3개를 취소합니다.
+
+```cpp
+#include "apthq.hpp"
+#include <cassert>
+
+int main() {
+    using namespace apthq;
+    Ledger account(1000);
+    if (!can_post(account.position(), 0, 0, 5, 10)) return 1;
+    PassiveOrder bid(100, 5, 8, 10);
+    bid.book_cancel(100, 4, 0.5L);
+    Fill f = bid.trade(100, -8);
+    account.apply(f);
+    assert(f.quantity == 2 && bid.remaining() == 3);
+    bid.cancel();
+    assert(markout(f, 99) == -1);
+}
+```
+
+1. 주문 전에 `can_post(position, bids, asks, quantity, cap)`을 호출합니다. 매수·매도 미체결 수량은 취소 승인 대기분을 포함해 각각 0 이상으로 넣습니다. 양쪽을 독립적으로 전량 체결한다고 가정해 한도를 확인하며 수량 0은 거부합니다. 잔고, 자전거래, 주문 제한, 즉시 체결 가능성은 별도로 검사하세요.
+2. 접수 시 `PassiveOrder(ticks, quantity, ahead, fee_bps=0)`를 생성합니다. 양수는 매수, 음수는 매도입니다. 같은 가격에 이미 있던 수량을 ahead로 넣습니다. 뒤늦게 도착한 주문은 뒤에 섭니다. `ticks()`, 부호 있는 `remaining()`, 추정 선행 잔량 `ahead()`를 조회할 수 있습니다. 이벤트는 거래소 순서대로 넣으세요.
+3. `book_cancel(ticks, quantity, rho=0)`은 같은 가격과 방향에서 타인이 취소한 수량 중 ρ ∈ [0, 1]만큼을 앞에서 차감합니다. 매수 취소는 양수, 매도 취소는 음수입니다. ρ를 0과 1로 각각 시뮬레이션해 민감도를 비교하세요. 취소만으로 체결되지는 않습니다. 자신의 주문을 일부 줄인 사실이 확정되면 `cancel(size)`, 전체를 취소했으면 `cancel()`을 호출합니다. 가격을 변경하면 새로 줄을 섭니다.
+4. `trade(ticks, aggressor)`에는 해당 가격의 실제 거래량을 넣습니다. 매수 주도 거래는 양수, 매도 주도 거래는 음수입니다. 반대편의 거래만 대기열을 소진합니다. 취소 이벤트마다 ρ × 취소량 절댓값을 내림하여 현재 선행 잔량까지만 차감합니다. 지정가 주문에 음수 fee_bps를 주면 Ledger 잔고에 리베이트가 반영됩니다. 반환된 `Fill`은 한 번만 반영하세요. 같은 가격의 여러 주문에 동일한 거래량을 중복 사용하지 마세요. 호가 도달, 봉의 고저가, 호가 소멸만으로 거래 여부를 알 수 없습니다.
+5. 체결 수량이 있을 때 `markout(fill, future_mid)`은 단위당 수수료 차감 전 틱 손익을 방향에 맞춰 반환합니다. 체결 시점 중간가로 계산하면 스프레드 확보분이며 이후 시점에는 가격 변화도 반영합니다. 미래 중간가는 실제로 관측된 뒤에만 기록하세요. 이 진단값을 현금 손익과 수수료에 더하지 마세요.

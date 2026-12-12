@@ -150,6 +150,74 @@ static void execution() {
     rejects([&] { ledger.apply({1, 0, 10}); });
 }
 
+static void passive() {
+    assert(can_post(3, 2, 10, 5, 10));
+    assert(!can_post(3, 2, 10, 6, 10));
+    assert(!can_post(3, 2, 10, -4, 10));
+    assert(!can_post(3, 8, 0, -1, 10));
+    const Units max = std::numeric_limits<Units>::max();
+    assert(can_post(-max, max, 0, max, max));
+    assert(can_post(max, 0, max, -max, max));
+    assert(!can_post(max, 0, 0, 1, max));
+    assert(!can_post(0, 0, 0, -max - 1, max));
+    rejects([] { can_post(0, 0, -1, 1, 1); });
+
+    PassiveOrder bid(100, 5, 8, 10);
+    assert(!bid.trade(101, -20).quantity && !bid.trade(100, 20).quantity);
+    bid.book_cancel(101, 5, 1);
+    bid.book_cancel(100, -5, 1);
+    bid.book_cancel(100, 5);
+    assert(bid.ahead() == 8 && bid.remaining() == 5);
+    bid.book_cancel(100, 4, 0.5L);
+    assert(!bid.trade(100, -6).quantity && bid.ahead() == 0);
+    Fill first = bid.trade(100, -2);
+    assert(first.quantity == 2 && bid.remaining() == 3);
+    close_to(first.fee, 0.2L);
+    close_to(markout(first, 100.5L), 0.5L);
+    close_to(markout(first, 99), -1);
+    bid.cancel(1);
+    assert(bid.trade(100, -20).quantity == 2 && !bid.remaining());
+    assert(bid.trade(100, -20).quantity == 0);
+
+    PassiveOrder ask(103, -4, 3);
+    ask.book_cancel(103, -3, 0.5L);
+    assert(ask.ahead() == 2);
+    ask.book_cancel(103, -1, 0.5L);
+    ask.book_cancel(103, -1, 0.5L);
+    assert(ask.ahead() == 2);  // each event rounds down independently
+    auto second = ask.trade(103, 3);
+    assert(second.quantity == -1 && ask.remaining() == -3);
+    close_to(markout(second, 101), 2);
+    ask.cancel();
+    assert(!ask.trade(103, 9).quantity);
+    rejects([] { PassiveOrder invalid(10, 0, 1); });
+    rejects([] { markout({}, 100); });
+    rejects([&] { ask.book_cancel(103, -4, 2); });
+    rejects([&] { ask.trade(103, 0); });
+    rejects([&] { ask.cancel(-1); });
+
+    PassiveOrder maker(100, 2, 0, -5);
+    Ledger account(1000);
+    const auto fill_with_rebate = maker.trade(100, -3);
+    close_to(fill_with_rebate.fee, -0.1L);
+    account.apply(fill_with_rebate);
+    close_to(account.cash(), 800.1L);
+    close_to(account.equity(100), 1000.1L);
+
+    // Conservative and optimistic cancel attribution bound same-price fills.
+    for (int ahead = 0; ahead < 8; ++ahead)
+        for (int cancel = 0; cancel < 8; ++cancel)
+            for (int traded = 1; traded < 15; ++traded)
+                for (int rho : {0, 1}) {
+                    PassiveOrder q(100, 3, ahead);
+                    q.book_cancel(100, cancel + 1, rho);
+                    const int depth = std::max(0, ahead - (cancel + 1) * rho);
+                    const auto fill = q.trade(100, -traded);
+                    assert(fill.quantity == std::clamp(traded - depth, 0, 3));
+                    assert(q.remaining() + fill.quantity == 3);
+                }
+}
+
 static void metrics() {
     Performance p(100);
     assert(!p.sharpe());
@@ -171,6 +239,7 @@ int main() {
     windows();
     signals();
     execution();
+    passive();
     metrics();
     std::cout << "apthq C++ tests passed\n";
 }

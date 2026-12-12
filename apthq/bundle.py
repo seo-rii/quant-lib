@@ -11,6 +11,7 @@ MODULES = (
     "signals",
     "portfolio",
     "execution",
+    "making",
     "pricing",
     "backtest",
     "research",

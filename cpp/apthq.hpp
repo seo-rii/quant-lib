@@ -315,12 +315,86 @@ inline Units target_order(Units current, Units desired, Units position_cap,
 struct Fill {
     Units quantity = 0;  // signed, negative for sells
     Real notional = 0;   // absolute, ticks * units
-    Real fee = 0;        // same units as notional
+    Real fee = 0;        // same units as notional, negative for a rebate
     Real vwap() const {
         return quantity ? notional / std::abs(static_cast<Real>(quantity)) : 0;
     }
     Real cash_change() const { return (quantity < 0 ? notional : -notional) - fee; }
 };
+
+// Pre-event concept reference, read from the local course checkout:
+// kaist/lect/docs/quant/15_order_book_and_market_making.md §§3,6.
+// Worst-case inventory assumes all active orders of either side can fill.
+// Active bids/asks are unsigned sizes, including pending cancels until ACK.
+inline bool can_post(Units position, Units bids, Units asks, Units quantity, Units cap) {
+    detail::require(cap >= 0 && bids >= 0 && asks >= 0, "invalid cap or open size");
+    if (position < -cap || position > cap || quantity == 0 ||
+        quantity == std::numeric_limits<Units>::min()) return false;
+    using U = std::uint64_t;
+    const U room_long = U(cap) - U(position);
+    const U room_short = U(cap) + U(position);
+    return U(bids) + U(std::max<Units>(0, quantity)) <= room_long &&
+           U(asks) + U(std::max<Units>(0, -quantity)) <= room_short;
+}
+
+// One resting order at one price in FIFO time priority. Feed only executions
+// actually reaching this level, in exchange order, after better prices trade.
+class PassiveOrder {
+    Units ticks_, left_, ahead_;
+    Real fee_bps_;
+public:
+    PassiveOrder(Units ticks, Units quantity, Units ahead, Real fee_bps = 0)
+        : ticks_(ticks), left_(quantity), ahead_(ahead), fee_bps_(fee_bps) {
+        detail::require(ticks > 0 && quantity && quantity != std::numeric_limits<Units>::min()
+                        && ahead >= 0 && std::isfinite(fee_bps), "invalid passive order");
+    }
+    Units ahead() const { return ahead_; }
+    Units remaining() const { return left_; }  // signed
+    Units ticks() const { return ticks_; }
+
+    // Other traders' cancels. Sign is the resting side (+bid, -ask).
+    void book_cancel(Units ticks, Units quantity, Real rho = 0) {
+        detail::require(ticks > 0 && quantity && rho >= 0 && rho <= 1, "invalid cancel");
+        if (left_ && ticks == ticks_ && (quantity > 0) == (left_ > 0)) {
+            const Real credit = std::floor(rho * std::abs(Real(quantity)));
+            ahead_ = credit >= ahead_ ? 0 : ahead_ - static_cast<Units>(credit);
+        }
+    }
+
+    // Own cancel acknowledgement, size reduction preserves priority.
+    void cancel(Units size = std::numeric_limits<Units>::max()) {
+        detail::require(size >= 0, "negative cancel size");
+        const Units reduce = std::min(size, std::abs(left_));
+        left_ += left_ > 0 ? -reduce : reduce;
+        if (!left_) ahead_ = 0;
+    }
+
+    // Sign is the aggressor side (+buy, -sell). Never fill on a quote touch.
+    Fill trade(Units ticks, Units aggressor) {
+        detail::require(ticks > 0 && aggressor && aggressor != std::numeric_limits<Units>::min(),
+                        "invalid trade");
+        if (!left_ || ticks != ticks_ || (aggressor > 0) == (left_ > 0)) return {};
+        const Units volume = std::abs(aggressor);
+        if (volume <= ahead_) {
+            ahead_ -= volume;
+            return {};
+        }
+        const Units available = volume - ahead_;
+        const Units amount = std::min(available, std::abs(left_));
+        const Real notional = Real(amount) * ticks_;
+        const Real fee = detail::finite(notional * (fee_bps_ / 10000));
+        const Units signed_amount = left_ > 0 ? amount : -amount;
+        ahead_ = 0;
+        left_ -= signed_amount;
+        return {signed_amount, notional, fee};
+    }
+};
+
+// Signed gross ticks per filled unit. Use the fill-time mid for spread capture.
+inline Real markout(const Fill& fill, Real future_mid) {
+    detail::require(fill.quantity != 0 && detail::positive(fill.notional) > 0, "empty fill");
+    return (fill.quantity > 0 ? 1 : -1) * (detail::positive(future_mid) - fill.vwap());
+}
 
 // Hypothetical immediate-or-cancel sweep of ONE fresh side. Best price first.
 // Submit positive quantity against asks, negative against bids.
@@ -358,7 +432,7 @@ public:
         : cash_(detail::finite(cash)), position_(position) {}
 
     void apply(Fill f) {
-        detail::require(f.fee >= 0 && f.notional >= 0 &&
+        detail::require(std::isfinite(f.fee) && f.notional >= 0 &&
                         (f.quantity == 0 ? f.notional == 0 && f.fee == 0 : f.notional > 0),
                         "invalid fill");
         if (f.quantity > 0)

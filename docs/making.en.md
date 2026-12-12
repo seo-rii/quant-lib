@@ -1,0 +1,57 @@
+# Passive execution and adverse selection
+
+[한국어](making.ko.md) · [Replay](../apthq/making.py) · [Tests](../tests/test_making.py) · [Quote calculation](calculators.en.md)
+
+Use `passive_replay` for a single instrument when the simulator identifies trades and external cancellations at specific prices. For aggressive orders that consume the displayed book immediately, use `replay_book`. A sequence of midpoints alone cannot tell you which orders filled.
+
+## Work through a fill
+
+```python
+from apthq.making import passive_replay
+
+events = [
+    {"kind": "place", "mid": 100, "id": "b", "side": "buy",
+     "price": 99, "units": 3, "ahead": 4},
+    {"kind": "reduce", "mid": 100, "side": "buy", "price": 99, "units": 3},
+    {"kind": "trade", "mid": 100, "side": "buy", "price": 99, "units": 5},
+    {"kind": "mark", "mid": 97},
+    {"kind": "cancel", "mid": 98, "id": "b"},
+]
+r = passive_replay(events, inventory_limit=3, cancel_fraction=0.5, horizons=[1, 2])
+assert (r["filled_units"], r["cancelled_units"]) == (2, 1)
+assert r["fills"][0]["spread_capture"] == 1
+assert r["markouts"] == {"1": -2, "2": -1}
+assert r["pnl"] == -2
+```
+
+At price 99 there are four units ahead. Of three external cancellations we attribute one to the front of the queue. A trade for five clears the remaining three ahead and fills two of our units. The last unit rests until cancellation. The fill initially captures one price unit per unit bought. One event later the midpoint is 97, two below the fill price. At the final mark we have cash −198 and inventory worth 196. This is a loss of two before fees, even though the order earned a positive spread at execution.
+
+## Event contract
+
+Pass a chronological list of dictionaries. Every event has `kind` and a finite positive `mid`. Input position is the event clock. Use identical price units across the sequence, preferably integer ticks.
+
+| kind | Additional inputs | Effect |
+|---|---|---|
+| `place` | `id`, `side`, `price`, `units`, `ahead` | Enter a resting buy below mid or sell above mid. Supply a unique nonempty string ID, positive integer units and nonnegative integer quantity already ahead. Allow one active order per side and price. |
+| `trade` | `side`, `price`, `units` | Report positive traded units on the **resting** side. A sell hitting a bid is `side="buy"`. At the matching level, consume ahead first and fill up to our remaining units. |
+| `reduce` | `side`, `price`, `units` | Remove up to floor(units × cancel_fraction) from external quantity ahead. This never creates a fill. |
+| `cancel` | `id` | Remove the unfilled remainder of an active order. Replacement requires a fresh ID and queue estimate. |
+| `mark` | — | Update valuation only. |
+
+At placement, current position plus all outstanding buy units must stay at or below `inventory_limit`. Position minus all outstanding sell units must stay at or above its negative. This accounts for either side filling in isolation. Invalid events or limit breaches raise `ValueError`. Preprocess duplicate market messages and apply any venue latency before replay.
+
+## Accounting and diagnostics
+
+- Start flat at `initial_cash=0`. Positive `maker_bps` charges a fee on executed notional, negative values give a rebate. Final `pnl` is cash plus position × last mid minus initial cash. Inventory is marked without a forced close. Model funding, margin, hidden liquidity and close-out costs separately.
+- Compare `placed_units`, `filled_units` and `cancelled_units` with `remaining` in `open_orders`. Each outstanding order also reports `ahead`. `fill_ratio` measures filled units divided by placed units. `peak_inventory` is maximum absolute position.
+- Each record in `fills` identifies its zero-based `event`, order `id`, side, price and units. For sign s = +1 on buys and −1 on sells, `spread_capture` is s × (mid at fill − price). `markout` at horizon h is s × (mid at event + h − price). Both are per unit before fees. Default `horizons=(1, 5)` counts all events including placements and cancellations.
+- Use distinct positive integer horizons. Output keys are strings. Missing future observations produce `None`. `markouts` weights only available observations by filled units for each horizon. Check the corresponding denominator in `markout_units`. Use future mids solely for evaluation. Compare identical order flow with `cancel_fraction` 0 (default), 0.5 and 1 to measure sensitivity to queue assumptions.
+- CLI and MCP expose `passive_replay` with the same arguments, up to 10,000 events and 16 horizons. They show the last ten fills and open orders with total counts `fills_count` and `open_orders_count`. Inspect the schema with `python3 -m apthq list passive_replay`. Use the Python function for the full ledger.
+
+## Local references
+
+The implementation cites the local *Quant* chapter 15, sections 6–8 on order books and market making. Additional pre-event reading included the archived captions of Udemy Business course 4292024, *Cryptocurrency Algorithmic Trading with Python and Binance*, lessons 029 and 084 on limit orders and cancellation, and the local `kaist/quant/docs/08_execution_and_operations.md` sections on order lifecycle and partial fills. The queue assumptions and markout definitions above are explicit choices for this simulator.
+
+### Integer hedging
+
+For an ETF/futures pair, `hedge_order(34, 100, 100, future_multiplier=10, filled=-2)` from `apthq.making` targets −3.4 contracts continuously, rounds to −3 and requests one sale. Current residual exposure is 1,400 in cash units and would be 400 after a full fill. The calculation uses spot units × spot multiplier × spot × beta plus actual futures contracts × future × future multiplier. Use the same currency. Nearest integer ties go to even. The absolute contract limit and a cash-exposure no-trade band constrain the adjustment. Recompute from confirmed fills. This simple hedge ignores basis changes, interest and margin. MCP uses the same name.

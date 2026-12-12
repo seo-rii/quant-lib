@@ -77,3 +77,31 @@ Directional targets are −1, 0 or +1, with zero during warm-up. To blend severa
 - `sweep(levels, quantity, limit=std::nullopt, fee_bps=0)` simulates one immediate-or-cancel order. Use increasing asks for buys (+), decreasing bids for sells (−), unique prices, and an inclusive limit. Scans all levels for validation in O(depth) for nonzero orders. The most negative 64-bit quantity is rejected. The book stays unchanged. Do not reuse depleted depth. Queue priority, cancellations, impact, latency and fee rounding require problem-specific modeling.
 - `Fill` records signed `quantity`, absolute `notional` and `fee`. `vwap()` returns zero for an empty fill. `cash_change()` includes fees. `Ledger(cash, position=0)` exposes `apply(fill)`, `position()`, `cash()` and `equity(mark)` for a single instrument with unrestricted funding.
 - `Performance(initial)` takes positive initial equity. At each regular interval, `push(equity)` requires positive equity and returns the simple return. Track `count()`, `total_return()`, positive fractional `drawdown()` and `max_drawdown()`, and per-period sample `volatility()`. Handle insolvency in the caller. `sharpe(periods=1, rf_per_period=0)` returns an optional [Sharpe ratio](https://web.stanford.edu/~wfsharpe/art/sr/sr.htm), empty at zero volatility. The formula is (mean return − fixed benchmark per period) × √periods / sample deviation. Annualization assumes suitably uncorrelated returns and a known number of equal periods per year. With an unknown time scale leave periods at 1.
+
+## Passive execution in price-time order
+
+The FIFO approximation follows sections 3 and 6 of the locally accessed course notes `kaist/lect/docs/quant/15_order_book_and_market_making.md`. Each order takes constant memory and O(1) per event. Enter a passive bid with five units at 100 and eight units ahead. The following events consume the queue, fill two units and cancel the remaining three.
+
+```cpp
+#include "apthq.hpp"
+#include <cassert>
+
+int main() {
+    using namespace apthq;
+    Ledger account(1000);
+    if (!can_post(account.position(), 0, 0, 5, 10)) return 1;
+    PassiveOrder bid(100, 5, 8, 10);
+    bid.book_cancel(100, 4, 0.5L);
+    Fill f = bid.trade(100, -8);
+    account.apply(f);
+    assert(f.quantity == 2 && bid.remaining() == 3);
+    bid.cancel();
+    assert(markout(f, 99) == -1);
+}
+```
+
+1. Before posting, call `can_post(position, bids, asks, quantity, cap)`. Supply outstanding bid and ask sizes as nonnegative totals, including orders awaiting cancel acknowledgement. The function checks the worst possible long and short positions independently. It rejects zero size. Check cash, self-crossing, venue limits and post-only eligibility separately.
+2. Create `PassiveOrder(ticks, quantity, ahead, fee_bps=0)` at acknowledgement. Positive quantities buy, negative sell. Set ahead to the displayed size already at that price. Later arrivals queue behind you. Read `ticks()`, signed `remaining()` and estimated `ahead()`. Feed events in exchange sequence.
+3. `book_cancel(ticks, quantity, rho=0)` attributes other same-side cancellations at this price to the queue ahead by fraction ρ ∈ [0, 1]. Positive means a bid was withdrawn, negative an ask. Compare independent runs with ρ = 0 and 1 to bound sensitivity. A cancellation alone never fills the order. Call `cancel(size)` for an acknowledged reduction of your own size and `cancel()` for full cancellation. Reprice by cancelling and joining anew.
+4. `trade(ticks, aggressor)` accepts actual volume traded at this price, positive for aggressive buying and negative for selling. Only opposite-side executions consume the queue. Each cancellation removes floor(ρ × absolute size) units ahead, capped by current depth. Negative passive fee_bps credits the rebate to Ledger. Apply the returned `Fill` exactly once. Do not replay the same volume against multiple independent orders at the same price. A touch, bar extreme or quote disappearance cannot identify a trade.
+5. For a nonempty fill, `markout(fill, future_mid)` returns signed gross ticks per unit. At fill time this measures spread capture. At a later horizon it includes subsequent price movement. Record the later mid only when it becomes available. Keep this diagnostic separate from realized cash and fees.

@@ -4,7 +4,7 @@ import csv
 import inspect
 import math
 
-from . import execution, indicators, metrics, portfolio, pricing, research, signals
+from . import execution, indicators, making, metrics, portfolio, pricing, research, signals
 from .backtest import backtest, replay
 
 
@@ -390,6 +390,52 @@ _tool("kelly", "Binary fractional Kelly allocation. Payoff is net win per unit l
 )
 
 
+TEXT = {"type": "string", "minLength": 1, "maxLength": 256}
+PASSIVE_EVENT = _obj(
+    {
+        "kind": _enum("place", "cancel", "trade", "reduce", "mark"),
+        "mid": NUM,
+        "id": TEXT,
+        "price": NUM,
+        "units": INT,
+        "side": _enum("buy", "sell"),
+        "ahead": INT,
+    },
+    ["kind", "mid"],
+)
+
+
+@_tool(
+    "passive_replay",
+    "Resting orders by price. Supply mid on every event and ahead on placement. Returns PnL and future signed markouts.",
+    events=_array(PASSIVE_EVENT, 10000),
+    inventory_limit=INT,
+    horizons=_array(INT, 16),
+)
+def passive_replay(
+    events, inventory_limit, maker_bps=0.0, cancel_fraction=0.0, horizons=None, initial_cash=0.0
+):
+    result = making.passive_replay(
+        events,
+        inventory_limit,
+        maker_bps,
+        cancel_fraction,
+        (1, 5) if horizons is None else horizons,
+        initial_cash,
+    )
+    for key in ("open_orders", "fills"):
+        result[key + "_count"] = len(result[key])
+        result[key] = result[key][-10:]
+    return result
+
+
+_tool(
+    "hedge_order",
+    "Integer futures adjustment and residual cash exposure before and after hypothetical fill.",
+    spot_units=INT,
+)(making.hedge_order)
+
+
 def descriptors():
     return [
         {
@@ -427,7 +473,15 @@ def _validate(value, schema, path):
         for i, item in enumerate(value):
             _validate(item, schema["items"], "%s[%d]" % (path, i))
         return
-    if kind == "string" and value in schema["enum"]:
+    if (
+        kind == "string"
+        and isinstance(value, str)
+        and (
+            value in schema["enum"]
+            if "enum" in schema
+            else schema["minLength"] <= len(value) <= schema["maxLength"]
+        )
+    ):
         return
     if kind == "boolean" and type(value) is bool:
         return
