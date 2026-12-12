@@ -278,6 +278,52 @@ static void games() {
     assert(std::abs(sim.mean() - v[1]) <= 6 * *sim.standard_error());
 }
 
+static void forecasts() {
+    EwmaVariance e(0.9L, 0.0001L);
+    close_to(e.variance(), 0.0001L);
+    close_to(e.push(-0.02L), 0.00013L);
+    close_to(e.push(0), 0.000117L);
+    rejects([&] { e.push(std::numeric_limits<Real>::quiet_NaN()); });
+    close_to(e.variance(), 0.000117L);
+    rejects([] { EwmaVariance x(1, 0); });
+    rejects([] { EwmaVariance x(0.9L, -1); });
+    close_to(EwmaVariance(0, 1).push(2), 4);
+
+    Garch11 g(0.00001L, 0.1L, 0.8L, 0.0001L);
+    close_to(g.long_run_variance(), 0.0001L);
+    close_to(g.push(0.02L), 0.00013L);
+    close_to(g.forecast(2), 0.000127L);
+    close_to(g.forecast(10000), g.long_run_variance());
+    close_to(g.forecast(), 0.00013L);
+    close_to(g.push(0), 0.000114L);
+    rejects([&] { g.push(std::numeric_limits<Real>::max()); });
+    close_to(g.variance(), 0.000114L);
+    rejects([&] { g.forecast(0); });
+    rejects([] { Garch11 x(1, 0.5L, 0.5L, 0); });
+    rejects([] { Garch11 x(1, -1, 0, 0); });
+    rejects([] { Garch11 x(1, 0, 0, -1); });
+    rejects([] { Garch11 x(0, 0, 0, 1); });
+    close_to(Garch11(2, 0, 0, 5).forecast(2), 2);
+
+    Ar1 ar;
+    assert(!ar.push(10) && !ar.push(6));
+    ar.push(4);
+    auto fit = ar.push(3);
+    assert(fit && ar.pairs() == 3);
+    close_to(fit->intercept, 1);
+    close_to(fit->phi, 0.5L);
+    close_to(fit->predict(3), 2.5L);
+    close_to(*fit->half_life(), 1);
+    rejects([&] { ar.push(std::numeric_limits<Real>::infinity()); });
+    assert(ar.pairs() == 3);
+    Ar1 constant;
+    for (int i = 0; i < 10; ++i) assert(!constant.push(5));
+    for (Real phi : {-0.5L, 0.0L, 1.0L, 1.2L}) {
+        Ar1Fit other{0, phi};
+        assert(!other.half_life());
+    }
+}
+
 static void metrics() {
     Performance p(100);
     assert(!p.sharpe());
@@ -301,6 +347,7 @@ int main() {
     execution();
     passive();
     games();
+    forecasts();
     metrics();
     std::cout << "apthq C++ tests passed\n";
 }

@@ -3,8 +3,10 @@
 import csv
 import inspect
 import math
+from datetime import datetime
 
 from . import (
+    autoreg,
     derivatives,
     execution,
     indicators,
@@ -16,11 +18,13 @@ from . import (
     research,
     signals,
     stopping,
+    technical,
+    volatility,
 )
 from .backtest import backtest, replay
 
 
-def read_csv(path):
+def read_csv(path, time_format=None):
     """Load explicitly selected, UTF-8 CSV with numeric columns. Optional first time column."""
     with open(path, "r", encoding="utf-8-sig", newline="") as file:
         reader = csv.reader(file, strict=True)
@@ -31,7 +35,9 @@ def read_csv(path):
             or any(not k.strip() or "," in k for k in header)
         ):
             raise ValueError("unique, nonempty column names required")
-        offset = int(header[0].lower() in ("time", "timestamp", "date"))
+        offset = int(header[0].lower() in ("time", "timestamp", "date", "gmt time", "datetime"))
+        if time_format and not offset:
+            raise ValueError("time format needs a timestamp as the first column")
         cols = {k: [] for k in header[offset:]}
         if not 1 <= len(cols) <= 32:
             raise ValueError("need 1..32 numeric columns")
@@ -41,11 +47,14 @@ def read_csv(path):
                 raise ValueError("bad CSV width or too much data at line %d" % i)
             if offset:
                 stamp = row[0]
-                try:
-                    stamp = float(stamp)
-                except ValueError:
-                    if not stamp.strip():
-                        raise ValueError("empty timestamp") from None
+                if time_format:
+                    stamp = datetime.strptime(stamp, time_format)
+                else:
+                    try:
+                        stamp = float(stamp)
+                    except ValueError:
+                        if not stamp.strip():
+                            raise ValueError("empty timestamp") from None
                 if isinstance(stamp, float) and not math.isfinite(stamp):
                     raise ValueError("invalid timestamp")
                 if previous is not None and (
@@ -97,6 +106,7 @@ MARKET = {
     "anyOf": [MATRIX, {"type": "string"}],
     "description": "Time by asset prices, or @A,B.",
 }
+SERIES = {"anyOf": [VECTOR, {"type": "string"}], "description": "Numeric array or @column."}
 SPEC = _obj({"name": _enum(*signals.STRATEGIES)}, ["name"], NUM)
 OPTIONS = _obj(
     {
@@ -524,6 +534,104 @@ _tool("vasicek_discount", "Vasicek zero-coupon discount factor with constant par
 )
 
 
+_tool(
+    "volatility_test",
+    "Compare rolling, EWMA and GARCH variance on held-out squared log returns. Train counts intervals.",
+    prices=PRICE,
+    train=INT,
+    fit=BOOL,
+)(volatility.volatility_test)
+_tool(
+    "arima_forecast",
+    "Forecast levels with a small autoregressive integrated moving-average model.",
+    values=SERIES,
+)(autoreg.arima_forecast)
+_tool(
+    "ou_fit",
+    "Fit stationary mean-reverting OU levels by AR(1) and estimate half-life.",
+    values=SERIES,
+)(autoreg.ou_fit)
+
+
+@_tool("ou_path", "Seeded mean-reverting path including its starting value.")
+def ou_path(start, mean, kappa, sigma, steps=100, dt=1.0, seed=42):
+    if not 1 <= steps <= 512:
+        raise ValueError("use 1..512 steps")
+    return {"path": autoreg.ou_path(start, mean, kappa, sigma, steps, dt, seed)}
+
+
+@_tool(
+    "technicals",
+    "OHLCV snapshot. Session VWAP, ADX and directional indicators, confirmed pivots and trend target.",
+    high=PRICE,
+    low=PRICE,
+    close=PRICE,
+    volume=SERIES,
+    sessions=_array(INT),
+)
+def technicals(
+    high,
+    low,
+    close,
+    volume,
+    sessions=None,
+    window=14,
+    threshold=25.0,
+    confirm=5,
+    left=8,
+    right=8,
+    tail=5,
+):
+    if not close or not 1 <= tail <= 200:
+        raise ValueError("need prices and tail in 1..200")
+    return {
+        "vwap": technical.session_vwap(high, low, close, volume, sessions)[-tail:],
+        "adx_di": technical.adx(high, low, close, window)[-tail:],
+        "pivots": technical.confirmed_pivots(high, low, left, right)[-tail:],
+        "targets": technical.trend_filter(
+            high, low, close, volume, sessions, window, threshold, confirm
+        )[-tail:],
+    }
+
+
+@_tool(
+    "atr_trailing",
+    "Apply ATR trailing exit to a target path. Return final observations.",
+    high=PRICE,
+    low=PRICE,
+    close=PRICE,
+    targets=SERIES,
+)
+def atr_trailing(high, low, close, targets, window=14, multiple=3.0, tail=10):
+    if not 1 <= tail <= 500:
+        raise ValueError("use 1..500 observations")
+    return {
+        "targets": technical.atr_trailing(high, low, close, targets, window, multiple)[-tail:]
+    }
+
+
+@_tool(
+    "volume_filter",
+    "Freeze price and volume quantiles on train intervals and compare with full exposure over the remaining prices.",
+    prices=PRICE,
+    volume=SERIES,
+    train=INT,
+    options=OPTIONS,
+)
+def volume_filter(prices, volume, train, return_q=0.9, low_q=0.05, high_q=0.2, options=None):
+    result = technical.volume_filter(prices, volume, train, return_q, low_q, high_q)
+    path = result.pop("targets")
+    # Both policies begin at the first decision eligible under the frozen thresholds.
+    start = train + 1
+    sample = prices[start:]
+    if len(sample) < 2:
+        raise ValueError("need at least train+3 observations")
+    result["filter"] = backtest(sample, path[start:], **_opts(options))["stats"]
+    result["baseline"] = backtest(sample, [1.0] * len(sample), **_opts(options))["stats"]
+    result["latest_target"] = path[-1]
+    return result
+
+
 def descriptors():
     return [
         {
@@ -587,22 +695,26 @@ def call(name, arguments, columns=None):
     fn, _, schema = _REGISTRY[name]
     args = dict(arguments)
     cols = columns or {}
-    prices = args.get("prices")
-    if isinstance(prices, str) and "prices" in schema["properties"]:
-        keys = prices[1:].split(",")
+    for field, definition in schema["properties"].items():
+        ref = args.get(field)
+        if "anyOf" not in definition or not isinstance(ref, str):
+            continue
+        keys = ref[1:].split(",")
         if (
-            not prices.startswith("@")
+            not ref.startswith("@")
             or len(set(keys)) != len(keys)
             or any(k not in cols for k in keys)
         ):
-            raise ValueError("use @column from catalog or inline prices")
-        if name in ("allocation", "portfolio_replay"):
-            prices = [list(row) for row in zip(*(cols[k] for k in keys))]
+            raise ValueError("use @column from catalog or inline arrays")
+        if definition["anyOf"][0] == MATRIX:
+            if len({len(cols[k]) for k in keys}) != 1:
+                raise ValueError("column lengths do not match")
+            args[field] = [list(row) for row in zip(*(cols[k] for k in keys))]
         elif len(keys) == 1:
-            prices = cols[keys[0]]
+            args[field] = cols[keys[0]]
         else:
             raise ValueError("single column expected")
-        args["prices"] = prices
+    prices = args.get("prices")
     _validate(args, schema, name)
     n = len(prices or [])
     if name in ("allocation", "portfolio_replay") and sum(map(len, prices)) > 200000:

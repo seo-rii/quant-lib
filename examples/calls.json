@@ -34,5 +34,12 @@
   "put_call_parity": {"call":8,"put":8,"spot":100,"strike":100,"years":1,"rate":0},
   "delta_hedge": {"prices":[100,103,98,105],"strike":100,"years":0.25,"rate":0.03,"vol":0.2,"fee_bps":2},
   "bond_metrics": {"face":100,"coupon":0.04,"years":5,"ytm":0.05,"frequency":2},
-  "vasicek_discount": {"rate":0.03,"years":5,"kappa":0.3,"theta":0.05,"sigma":0.01}
+  "vasicek_discount": {"rate":0.03,"years":5,"kappa":0.3,"theta":0.05,"sigma":0.01},
+  "volatility_test": {"prices":"@close","train":100},
+  "arima_forecast": {"values":"@close","p":2,"d":1,"steps":3},
+  "ou_fit": {"values":[9,10,11,12,11,10,9,8,9,10,11,12,11,10,9,8,9,10]},
+  "ou_path": {"start":100,"mean":99,"kappa":0.1,"sigma":2,"steps":10},
+  "technicals": {"high":[11,12,13,14,15,14,13,12,11,12],"low":[9,10,11,12,13,12,11,10,9,10],"close":[10,11,12,13,14,13,12,11,10,11],"volume":[1,2,1,2,1,2,1,2,1,2],"window":3,"left":2,"right":2},
+  "atr_trailing": {"high":[11,12,13,14,15,14,13,12,11,12],"low":[9,10,11,12,13,12,11,10,9,10],"close":[10,11,12,13,14,13,12,11,10,11],"targets":[0,0,1,1,1,1,1,1,1,1],"window":3,"multiple":1},
+  "volume_filter": {"prices":[10,11,12,13,14,13,12,11,10,11,14,13,12,11,10,11],"volume":[1,2,1,2,1,2,1,2,1,2,1,2,1,2,1,2],"train":8,"options":{"fee_bps":2}}
 }

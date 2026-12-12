@@ -24,6 +24,9 @@ def main(argv=None):
     )
     server = sub.add_parser("mcp", help="start sequential stdio server")
     for item in (run, server):
+        item.add_argument(
+            "--time-format", help="datetime.strptime format for the first CSV column"
+        )
         item.add_argument("--csv", help="preload numeric CSV columns for @name references")
     pack = sub.add_parser("bundle", help="inline Python library symbols or the C++ header")
     pack.add_argument("entry")
@@ -64,7 +67,9 @@ def main(argv=None):
                 "resampling": result["resampling"],
             }
         else:
-            columns = read_csv(args.csv) if args.csv else {}
+            if args.time_format and not args.csv:
+                raise ValueError("--time-format requires --csv")
+            columns = read_csv(args.csv, args.time_format) if args.csv else {}
             if args.command == "mcp":
                 from .server import serve
 

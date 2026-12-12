@@ -238,6 +238,96 @@ public:
     }
 };
 
+// RiskMetrics recurrence, consulted online in preparation:
+// https://arch.readthedocs.io/en/latest/univariate/generated/arch.univariate.EWMAVariance.html
+// Supply decimal zero-mean returns or one-step residuals. Before push(e_t),
+// variance() is h_t. After push, it is h_(t+1), never a volatility.
+class EwmaVariance {
+    Real decay_, h_;
+public:
+    EwmaVariance(Real decay, Real initial_variance)
+        : decay_(decay), h_(detail::finite(initial_variance)) {
+        detail::require(decay >= 0 && decay < 1 && h_ >= 0, "invalid EWMA parameters");
+    }
+    Real variance() const { return h_; }
+    Real push(Real residual) {
+        detail::finite(residual);
+        h_ = detail::finite(decay_ * h_ + (1 - decay_) * residual * residual);
+        return h_;
+    }
+};
+
+// GARCH and AR concepts from local preparation material
+// kaist/lect/docs/quant/02_statistics_and_timeseries.md, GARCH(1,1) and AR(1).
+class Garch11 {
+    Real omega_, alpha_, beta_, h_;
+public:
+    Garch11(Real omega, Real alpha, Real beta, Real initial_variance)
+        : omega_(detail::positive(omega)), alpha_(alpha), beta_(beta),
+          h_(detail::finite(initial_variance)) {
+        detail::require(alpha >= 0 && beta >= 0 && alpha + beta < 1 && h_ >= 0,
+                        "invalid or nonstationary GARCH parameters");
+        detail::finite(long_run_variance());
+    }
+    Real variance() const { return h_; }
+    Real long_run_variance() const { return omega_ / (1 - (alpha_ + beta_)); }
+    Real push(Real residual) {
+        detail::finite(residual);
+        h_ = detail::finite(omega_ + alpha_ * residual * residual + beta_ * h_);
+        return h_;
+    }
+    // Expected variance of the single period k steps ahead, without updating.
+    Real forecast(int k = 1) const {
+        detail::require(k > 0, "invalid horizon");
+        if (k == 1) return h_;
+        const Real persistence = alpha_ + beta_;
+        if (!persistence) return omega_;
+        const Real log_weight = (k - 1) * std::log(persistence);
+        return detail::finite(std::exp(log_weight) * h_
+                              - std::expm1(log_weight) * long_run_variance());
+    }
+};
+
+// Expanding ordinary least squares on (x_{t-1}, x_t), with intercept.
+struct Ar1Fit {
+    Real intercept, phi;
+    Real predict(Real x) const { return detail::finite(intercept + phi * detail::finite(x)); }
+    std::optional<Real> half_life() const {
+        if (!(phi > 0 && phi < 1)) return std::nullopt;
+        return std::log(0.5L) / std::log(phi);
+    }
+};
+
+class Ar1 {
+    std::optional<Real> last_;
+    std::size_t pairs_ = 0;
+    Real xbar_ = 0, ybar_ = 0, xx_ = 0, xy_ = 0;
+public:
+    std::size_t pairs() const { return pairs_; }
+    std::optional<Ar1Fit> fit() const {
+        if (pairs_ < 2 || xx_ <= 0) return std::nullopt;
+        const Real phi = detail::finite(xy_ / xx_);
+        return Ar1Fit{detail::finite(ybar_ - phi * xbar_), phi};
+    }
+    std::optional<Ar1Fit> push(Real x) {
+        detail::finite(x);
+        if (last_) {
+            const Real dx = *last_ - xbar_;
+            const Real new_xbar = xbar_ + dx / (pairs_ + 1);
+            const Real new_ybar = ybar_ + (x - ybar_) / (pairs_ + 1);
+            const Real xx = detail::finite(xx_ + dx * (*last_ - new_xbar));
+            const Real xy = detail::finite(xy_ + dx * (x - new_ybar));
+            xbar_ = new_xbar;
+            ybar_ = new_ybar;
+            xx_ = xx;
+            xy_ = xy;
+            ++pairs_;
+        }
+        last_ = x;
+        return fit();
+    }
+};
+
 // Per-bar volatility targeting with a hard gross cap. Risk timing background:
 // https://www.nber.org/papers/w22208 (different scaling in the paper).
 class VolTarget {

@@ -135,3 +135,32 @@ int main() {
 - `BetaBernoulli(alpha=1, beta=1)`은 양의 사전 모수를 받습니다. 공통 성공 확률이 주어지면 각 시행이 독립이라고 가정하고 `update(wins, losses)`로 횟수를 누적합니다. 성공 3회와 실패 1회 후 `mean()`이 예측한 다음 성공 확률은 4/6입니다. `variance()`는 잠재 성공 확률의 불확실성을 나타냅니다.
 - `stopping_values(rewards, weights, redraws, cost=0)`는 매번 같은 분포에서 독립적으로 뽑고 재시도마다 0 이상의 비용을 내며 마지막 결과는 반드시 받는다고 가정합니다. 재시도 기회가 k번이면 k가 0이거나 현재 보상이 `v[k-1] - cost` 이상일 때 멈춥니다. 공정한 주사위의 경우 무료 재시도 1회로 기댓값이 3.5에서 4.25로 오릅니다. 시간은 O(상태 수 × (재시도 수 + 1)), 공간은 O(상태 수 + 재시도 수)입니다.
 - 독립 표본 보상을 `MonteCarlo::push`로 넣으면 상수 메모리로 `count()`, `mean()`, `standard_error()`를 계산합니다. 표준오차는 두 번째 표본부터 표본 표준편차 / √n이며 그 전에는 빈 optional을 반환합니다. 빈 표본에서 평균을 조회하면 예외가 발생합니다. 시드를 기록하세요. 테스트는 고정 시드 시뮬레이션 결과를 전수 열거와 동적 계획법 값과 비교합니다.
+
+## 실시간 분산과 평균 회귀
+
+각 갱신의 시간과 메모리는 O(1)입니다. 평균이 0인 소수 단위 수익률이나 수익률을 관측하기 전에 예측해 둔 값과의 오차를 넣습니다. 초기 분산 0.0001은 한 구간 변동성 1%에 해당합니다. t 구간 시작 시점의 `variance()`는 hₜ입니다. 잔차 εₜ가 확인된 뒤 `push(residual)`을 호출하면 hₜ₊₁을 반환하고 상태를 갱신합니다. 변동성은 분산의 제곱근입니다. 초기 분산은 0 이상이며 초기 분산과 모수 모두 시작 시점까지 알 수 있는 자료로 정하세요.
+
+```cpp
+#include "apthq.hpp"
+#include <cassert>
+
+int main() {
+    using namespace apthq;
+    EwmaVariance ewma(0.9L, 0.0001L);
+    Garch11 garch(0.00001L, 0.1L, 0.8L, 0.0001L);
+    for (Real r : {-0.02L, 0.0L}) {
+        ewma.push(r);
+        garch.push(r);
+    }
+    assert(std::abs(ewma.variance() - 0.000117L) < 1e-12L);
+    assert(std::abs(garch.variance() - 0.000114L) < 1e-12L);
+    Ar1 spread;
+    for (Real x : {10, 6, 4, 3}) spread.push(x);
+    auto fit = spread.fit();
+    assert(fit && std::abs(fit->predict(3) - 2.5L) < 1e-12L);
+}
+```
+
+- `EwmaVariance(decay, initial_variance)`는 [EWMA 점화식](https://arch.readthedocs.io/en/latest/univariate/generated/arch.univariate.EWMAVariance.html) hₜ₊₁ = λhₜ + (1 − λ)εₜ²를 사용하며 0 ≤ λ < 1입니다.
+- `Garch11(omega, alpha, beta, initial_variance)`는 hₜ₊₁ = ω + αεₜ² + βhₜ를 사용합니다. ω > 0, α와 β ≥ 0, α + β < 1이어야 합니다. `long_run_variance()`는 ω / (1 − α − β)입니다. 갱신 후 `forecast(k)`는 k ≥ 1에 대해 t + k 한 구간의 기대 분산을 반환합니다. k가 커지면 장기 분산으로 수렴합니다. 다른 구간 분산은 합산하지 않으며 상태도 바꾸지 않습니다.
+- `Ar1::push(x)`는 지금까지 관측한 모든 쌍으로 xₜ = 절편 + φxₜ₋₁ + εₜ를 추정합니다. `pairs()`는 관측 쌍 수입니다. `push`와 `fit()`은 직전 값이 서로 다른 쌍이 두 개 이상 모일 때까지 빈 optional을 반환합니다. `Ar1Fit::half_life()`는 0 < φ < 1일 때만 관측 간격 단위로 log(0.5) / log(φ)를 반환합니다. 계수가 음수이면 충격의 부호가 교대로 바뀝니다. 예제의 추정 반감기는 한 구간입니다. 표본이 짧으면 추정이 불안정할 수 있습니다. 로컬에서 열람한 강의 자료 `kaist/lect/docs/quant/02_statistics_and_timeseries.md`의 AR(1)과 GARCH 절을 참고했습니다.

@@ -135,3 +135,32 @@ int main() {
 - `BetaBernoulli(alpha=1, beta=1)` takes positive prior shape parameters and `update(wins, losses)` adds counts of conditionally independent trials with one common success probability. After 3 successes and 1 failure, `mean()` predicts 4/6 for the next trial. `variance()` measures uncertainty about the latent probability.
 - `stopping_values(rewards, weights, redraws, cost=0)` assumes IID offers, a nonnegative cost paid per redraw, and mandatory acceptance of the final offer. With k redraws left, stop if k is zero or the offer is at least `v[k-1] - cost`. For a fair die, one free redraw raises the expected reward from 3.5 to 4.25. Runtime O(states × (redraws + 1)), memory O(states + redraws).
 - Feed independent payoffs to `MonteCarlo::push`. It keeps `count()`, `mean()` and `standard_error()` in constant memory. The last gives sample deviation divided by √n from the second sample onward, otherwise an empty optional. An empty mean throws. Record your seed. The tests compare a seeded simulation with exact enumeration and dynamic programming.
+
+## Streaming variance and mean reversion
+
+Each update uses constant time and memory. Supply zero-mean decimal returns or residuals from predictions made before observing each return. An initial variance of 0.0001 corresponds to 1% volatility per observation. At the start of period t, `variance()` gives hₜ. Once the residual εₜ is known, `push(residual)` returns hₜ₊₁ and advances the state. Take the square root to obtain volatility. Choose a nonnegative initial variance and model parameters using only information available at the starting point.
+
+```cpp
+#include "apthq.hpp"
+#include <cassert>
+
+int main() {
+    using namespace apthq;
+    EwmaVariance ewma(0.9L, 0.0001L);
+    Garch11 garch(0.00001L, 0.1L, 0.8L, 0.0001L);
+    for (Real r : {-0.02L, 0.0L}) {
+        ewma.push(r);
+        garch.push(r);
+    }
+    assert(std::abs(ewma.variance() - 0.000117L) < 1e-12L);
+    assert(std::abs(garch.variance() - 0.000114L) < 1e-12L);
+    Ar1 spread;
+    for (Real x : {10, 6, 4, 3}) spread.push(x);
+    auto fit = spread.fit();
+    assert(fit && std::abs(fit->predict(3) - 2.5L) < 1e-12L);
+}
+```
+
+- `EwmaVariance(decay, initial_variance)` follows the [EWMA recurrence](https://arch.readthedocs.io/en/latest/univariate/generated/arch.univariate.EWMAVariance.html) hₜ₊₁ = λhₜ + (1 − λ)εₜ², with 0 ≤ λ < 1.
+- `Garch11(omega, alpha, beta, initial_variance)` uses hₜ₊₁ = ω + αεₜ² + βhₜ. Require ω > 0, α and β ≥ 0 and α + β < 1. `long_run_variance()` is ω / (1 − α − β). After an update, `forecast(k)` gives the expected variance of period t + k for k ≥ 1, converging toward the long-run value. It excludes other periods and leaves the state unchanged.
+- `Ar1::push(x)` fits xₜ = intercept + φxₜ₋₁ + εₜ to all pairs observed so far. `pairs()` counts pairs. Both `push` and `fit()` return an empty optional until at least two pairs have distinct lagged values. `Ar1Fit::half_life()` returns log(0.5) / log(φ) in observation intervals only for 0 < φ < 1. A negative coefficient implies alternating signs. The example's fitted half-life is one interval. A short sample can give unstable estimates. See the locally accessed course notes `kaist/lect/docs/quant/02_statistics_and_timeseries.md` on AR(1) and GARCH.
