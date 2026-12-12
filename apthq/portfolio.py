@@ -72,6 +72,13 @@ def asset_returns(prices: _PFMatrix) -> _PFMatrix:
     return _pf_returns(_pf_matrix(prices, 2, positive=True))
 
 
+def _pf_average(column, mass=None):
+    # Summing copies of a decimal and dividing back can create spurious variance.
+    if all(x == column[0] for x in column):
+        return column[0]
+    return math.fsum(column) / len(column) if mass is None else _pf_dot(mass, column)
+
+
 def covariance(returns: _PFMatrix, shrinkage: float = 0.1) -> _PFMatrix:
     """Sample covariance with fixed shrinkage towards the sample diagonal."""
     lam = _pf_float(shrinkage)
@@ -80,7 +87,7 @@ def covariance(returns: _PFMatrix, shrinkage: float = 0.1) -> _PFMatrix:
     data = _pf_matrix(returns, 2)
     columns = []
     for column in zip(*data):
-        mean = math.fsum(column) / len(column)
+        mean = _pf_average(column)
         columns.append([x - mean for x in column])
     n = len(columns)
     cov = [[0.0] * n for _ in range(n)]
@@ -170,33 +177,67 @@ def min_variance(cov: _PFMatrix, cap: float = 1.0) -> _PFVector:
     cap = _pf_float(cap)
     if not 1.0 / n <= cap <= 1.0:
         raise ValueError("infeasible cap, expected 1/N <= cap <= 1")
+    w, _, _, converged = _pf_minimum(a, cap, [0.0] * n, [0.0] * n, 1.0, 0.0, 10000, 1e-11)
+    if not converged:
+        raise ValueError("min_variance did not converge, try more shrinkage")
+    return w
+
+
+def _pf_minimum(a, cap, expected, current, gamma, penalty, max_iter, tol):
+    """Pairwise descent for box-constrained mean-variance with L1 trading costs.
+
+    At a holding kink, moving weight out uses the left derivative and moving
+    weight in uses the right derivative. Stop each transfer at the next kink.
+    """
+    n = len(a)
     w = [1.0 / n] * n
     if cap == w[0]:
-        return w
-    scale = max(row[i] for i, row in enumerate(a))
-    a = [[x / scale for x in row] for row in a]
-    marginal = [_pf_dot(row, w) for row in a]
-    for iteration in range(10000):
-        if iteration % n == 0:
-            marginal = [_pf_dot(row, w) for row in a]
-        i = max((k for k in range(n) if w[k] > 0.0), key=marginal.__getitem__)
-        j = min((k for k in range(n) if w[k] < cap), key=marginal.__getitem__)
-        gap = marginal[i] - marginal[j]
-        if gap <= 1e-11:
-            return w
+        return w, 0, 0.0, True
+    # From cash the scalar turnover charge is constant on the unit simplex.
+    if not any(current):
+        penalty = 0.0
+    floor = min(expected)
+    scale = (
+        _pf_float(
+            max(max(row[i] for i, row in enumerate(a)) * gamma, max(expected) - floor, penalty)
+        )
+        or 1.0
+    )
+    a = [[x * gamma / scale for x in row] for row in a]
+    mu = [(x - floor) / scale for x in expected]
+    cost = penalty / scale
+    for iteration in range(max_iter + 1):
+        if iteration % n == 0 or iteration == max_iter:
+            marginal = [_pf_dot(row, w) - m for row, m in zip(a, mu)]
+        left = [m + (cost if x > y else -cost) for m, x, y in zip(marginal, w, current)]
+        right = [m + (-cost if x < y else cost) for m, x, y in zip(marginal, w, current)]
+        i = max((k for k in range(n) if w[k] > 0), key=left.__getitem__)
+        j = min((k for k in range(n) if w[k] < cap), key=right.__getitem__, default=None)
+        gap = 0.0 if j is None else max(0.0, left[i] - right[j])
+        if gap <= tol or iteration == max_iter:
+            return w, iteration, gap, gap <= tol
+        lo = current[i] if cost and current[i] < w[i] else 0.0
+        hi = min(cap, current[j]) if cost and current[j] > w[j] else cap
         curvature = a[i][i] + a[j][j] - 2 * a[i][j]
-        step = min(w[i], cap - w[j])
+        step = min(w[i] - lo, hi - w[j])
         if curvature > 0:
             step = min(step, gap / curvature)
-        w[i] -= step
-        w[j] += step
+        # Land exactly at the breakpoint so its next derivative is unambiguous.
+        w[i] = lo if step == w[i] - lo else w[i] - step
+        w[j] = hi if step == hi - w[j] else w[j] + step
         for k in range(n):
             marginal[k] += step * (a[k][j] - a[k][i])
-    raise ValueError("min_variance did not converge, try more shrinkage")
 
 
 def risk_budget(cov: _PFMatrix, budget: _PFVector) -> _PFVector:
     """Long-only weights with specified strictly positive risk-share ratios."""
+    w, _, _, converged = _pf_budget(cov, budget)
+    if not converged:
+        raise ValueError("risk_budget did not converge, try more shrinkage")
+    return w
+
+
+def _pf_budget(cov, budget):
     a, vol = _pf_cov(cov, positive=True)
     n = len(a)
     b = _pf_vector(budget, n)
@@ -209,15 +250,15 @@ def risk_budget(cov: _PFMatrix, budget: _PFVector) -> _PFVector:
     # Solve y_i (C y)_i = b_i with y_i = sigma_i * x_i, C = correlation.
     # The positive quadratic root is rationalized when cancellation is likely.
     y = [math.sqrt(bi) for bi in b]
-    for _ in range(2000):
+    for _sweep in range(1, 2001):
         for i, row in enumerate(corr):
             v = _pf_dot(row, y) - row[i] * y[i]
             root = math.hypot(v, 2.0 * math.sqrt(b[i]))
             y[i] = 2.0 * b[i] / (root + v) if v > 0 else (root - v) / 2.0
         residual = max(abs(y[i] * _pf_dot(row, y) - b[i]) for i, row in enumerate(corr))
         if residual < 1e-10:
-            return _pf_unit([x / s for x, s in zip(y, vol)])
-    raise ValueError("risk_budget did not converge, try more shrinkage")
+            break
+    return _pf_unit([x / s for x, s in zip(y, vol)]), _sweep, residual, residual < 1e-10
 
 
 def risk_parity(cov: _PFMatrix) -> _PFVector:

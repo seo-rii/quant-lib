@@ -51,7 +51,81 @@ print(pair_trade([row[:2] for row in px], window=3)[-1])
 | `risk_parity(cov)` | Equal risk budgets. For diagonal covariance this gives inverse volatility weights. |
 | `allocate(prices, method="risk_parity", shrinkage=0.1, cap=1.0)` | At least three rows. Use all supplied history. Methods are `equal`, `inverse_volatility`, `min_variance`, `risk_parity`. Only minimum variance accepts a custom cap. |
 
-A covariance matrix must be symmetric and positive semidefinite. Optimizers require positive sample variances. A flat asset can represent stale data. Review it before dropping the column or modeling cash separately. Singular matrices can prevent convergence. Try increasing shrinkage on training data. Minimum variance stops after 10,000 transfers, risk budgeting after 2,000 sweeps. They raise `ValueError` on failure. Use these solvers on modest universes. Estimation takes O(TN²), covariance validation O(N³) and each risk-budget sweep O(N²).
+A covariance matrix must be symmetric and positive semidefinite. The original minimum-variance and risk-budget functions above require positive variances. A flat asset can represent stale data. Review it before dropping the column or modeling cash separately. Singular matrices can prevent convergence. Try increasing shrinkage on training data. Minimum variance stops after 10,000 transfers, risk budgeting after 2,000 sweeps. They raise `ValueError` on failure. Use these solvers on modest universes. Estimation takes O(TN²), covariance validation O(N³) and each risk-budget sweep O(N²).
+
+## Compare portfolios on the same dates
+
+Run `python3 -m examples.allocation_lab` from the checkout. The [lab](../examples/allocation_lab.py) generates four correlated assets and changes their common volatility. It runs three estimators and seven methods on the same five rolling test windows. See the [implementation](../apthq/allocation.py) and [tests](../tests/test_allocation.py). Everything runs with the Python 3.9 standard library.
+
+```python
+from apthq.allocation import (
+    allocation_report, black_litterman, compare_allocations, estimate_covariance,
+    fit_pca, hrp, optimize_portfolio, project_pca,
+)
+from apthq.portfolio import asset_returns
+from examples.allocation_lab import synthetic_prices
+
+prices = synthetic_prices()
+history = prices[:81]
+train = asset_returns(history)
+risk = estimate_covariance(train, estimator="oas")
+cov = risk["covariance"]
+print(risk["rank"], risk["condition_number"], risk["shrinkage"])
+print(hrp(cov)["order"])
+fit = fit_pca(train, components=2)
+print(project_pca(fit, asset_returns(prices[80:82])))
+
+current = [0.3, 0.2, 0.3, 0.2]
+solution = optimize_portfolio(cov, current=current, cost_bps=3, risk_aversion=10, cap=0.4)
+assert solution["converged"] and solution["constraint_violation"] < 1e-10
+views = {"p": [[1, -1, 0, 0]], "q": [0.0002], "omega": [[0.00001]]}
+prior = [0.0001] * 4
+print(black_litterman(cov, prior, **views)["posterior"])
+print(allocation_report(history, "black_litterman", "oas", views=views)["weights"])
+
+results = compare_allocations(
+    prices, train=80, test=20, estimator="oas", components=2, views=views,
+    cost_bps=3, risk_aversion=10, options={"lag": 1, "fee_bps": 2, "slippage_bps": 1},
+)
+assert len(results["folds"]) == 5
+for name, row in results["methods"].items():
+    print(name, row["risk_rmse"], row["mean_concentration"],
+          row["stats"]["turnover"], row["stats"]["total_return"])
+```
+
+In this seeded run, equal weights under OAS have a risk RMSE of about 0.00234 per interval, turnover of 2.63 and net return of −0.76%. Minimum variance has a lower error of 0.00165 and higher turnover of 3.12. The turnover penalty reduces trading here and changes realized risk. These numbers depend on the synthetic path and execution assumptions.
+
+### Covariance and conditioning
+
+`estimate_covariance(returns, estimator="fixed", shrinkage=0.1, decay=0.94)` consumes T × N **return** rows. `allocation_report(prices, method="risk_parity", ...)` consumes **prices** and computes returns first. Both expose `covariance`, `nobs`, `nassets`, `effective_nobs`, `estimator`, `shrinkage` and `target`. All three estimators center each column and assume complete aligned data.
+
+| Estimator | How the matrix is formed |
+|---|---|
+| `fixed` | Let S be the sample covariance with divisor T−1. Supply λ in [0, 1] to form (1−λ)S + λ diag(S). Zero recovers S. |
+| `oas` | Shrink S toward tr(S)I/N. Use [Chen et al., equation 23](https://arxiv.org/pdf/0907.4698#page=8) with ν = T−1 degrees of freedom after estimating the mean. For A = tr(S²), B = tr(S)², use λ = min(1, ((1−2/N)A + B) / ((ν+1−2/N)(A−B/N))). Use λ = 1 if the denominator vanishes. The Gaussian independent-sample motivation can break down in financial time series. |
+| `ew` | Normalize `decay` raised to the age of each observation, newest age zero. Compute the weighted mean and divide the weighted covariance by 1−Σw². Effective sample size is 1/Σw². Decay must lie in (0, 1], with 1 giving S. See the [weighted covariance correction](https://pandas.pydata.org/docs/user_guide/window.html#exponentially-weighted-window). |
+
+Only `fixed` uses the supplied shrinkage strength. `ew` applies no shrinkage. Review flat or stale columns before using OAS, since a positive identity target can assign variance to an otherwise flat column.
+
+Read `rank` alongside `condition_number`. A scaled cyclic Jacobi eigensolver runs at most 64 sweeps and records `eigen_sweeps`. The rank counts eigenvalues whose magnitude exceeds 10⁻¹² times the largest magnitude. `psd` checks the smallest eigenvalue against the negative of that tolerance. For a positive definite matrix, the [2-norm condition number](https://numpy.org/doc/stable/reference/generated/numpy.linalg.cond.html) is the largest eigenvalue divided by the smallest. It is `None` at numerical singularity. For example, 10⁻¹⁰ I has condition number 1 despite its tiny determinant. Compare raw and regularized results by calling `fixed` with zero shrinkage first.
+
+### Decisions and diagnostics
+
+`allocation_report` includes `weights`, `predicted_risk` per interval, `risk_contributions`, `concentration` and solver diagnostics. `violations` separates the absolute budget error, negative weight and cap excess. `constraint_violation` is the largest of these three errors. Check `converged` before use. `iterations` counts transfers, coordinate sweeps or HRP merges. The residual measures the scaled feasible derivative gap for quadratic optimizers or the risk-budget equation error for parity. An exhausted solver can return a feasible iterate with `converged=False`. The comparison rejects that fold.
+
+- `equal`, `inverse_volatility`, `min_variance` and `risk_parity` provide the earlier baselines. Parity uses equal risk budgets. The report accepts `cap` in [1/N, 1] for minimum variance, PCA, cost-aware and Black–Litterman allocations. All comparison methods use cap 1.
+- `cost_aware` calls `optimize_portfolio(cov, expected=None, current=None, risk_aversion=1, cost_bps=0, cap=1, max_iter=10000, tol=1e-10)`. It minimizes γwᵀΣw/2 − μᵀw + (cost_bps/10000) Σ|w−current| over fully invested long-only weights. Use one common period for expected returns and covariance. The defaults assume zero expected returns and cash. Transfers preserve feasibility and stop at the next holding level, cap, zero or line minimum. A symmetric fee from cash is constant for all fully invested choices. A current portfolio gives the penalty room to change the decision. See [transaction costs in optimization](https://www.cvxportfolio.com/en/stable/costs.html).
+- `hrp(cov)` computes Dᵢⱼ = √((1−ρᵢⱼ)/2) and applies single linkage to Euclidean distances between rows of D. Exact ties use lexicographic leaf indices, so preserve column order. Inspect `order` and `merges`. Recursively bisect ordered leaves, then split capital inversely to the variance of each half's inverse-variance portfolio. Two zero-risk halves split equally. See [López de Prado](https://papers.ssrn.com/sol3/Delivery.cfm?abstractid=2708678) and the [profile distance definition](https://link.springer.com/article/10.1007/s00181-026-02900-x).
+- `fit_pca(train_returns, components=1)` uses centered, unscaled sample covariance. `project_pca(model, returns)` subtracts the training mean and uses frozen axes. The largest absolute loading is made positive. Equal eigenvalues allow multiple valid bases. Inspect `explained_variance_ratio` and `residual_variance`. The `pca` allocation uses the selected covariance estimator for each training window, keeps the leading eigenpairs and restores the omitted diagonal variance before minimizing variance. Its risk forecast uses `pca.factor_covariance`. See [PCA centering and variance](https://scikit-learn.org/stable/modules/generated/sklearn.decomposition.PCA.html).
+- `black_litterman(cov, prior, p=None, q=None, omega=None, tau=0.05)` accepts N prior excess returns π, K × N view rows P, K return targets Q, a K × K positive semidefinite view-error covariance Ω and positive τ. Use the same horizon for all quantities. In the example, asset 0 is expected to outperform asset 1 by two basis points. The posterior is π + τΣPᵀ(PτΣPᵀ + Ω)⁻¹(Q − Pπ). The code solves the scaled view system by Cholesky, so singular asset covariance is allowed. Remove redundant exact views if the system is singular. Ω defaults to the diagonal of PτΣPᵀ. Large Ω weakens a view. Omitting views returns the prior exactly. `mean_covariance` measures uncertainty of the estimated mean, and `predictive_covariance` adds Σ. See [Black–Litterman derivation](https://quantseminar.de/book/chapter5.html). The allocation uses the posterior mean and original Σ. Supply `views.prior` or `expected` to override the default equal-weight implied prior γΣ(1/N). Freeze any external views before testing.
+
+### Common execution and limits
+
+For fold k, fit on `train` returns starting at price index k × `test`. The decision is made at `train_end` and its first trade occurs at `start = train_end + lag`. The first example decision uses prices 0–80 and evaluates intervals 81→82 through 100→101. The next test starts at 101. Carry each target for `test` intervals. [Replay](research.en.md) trades back toward that target each interval subject to the same band, with a single continuous position history and optional liquidation at the very end. Only completed folds count. The penalty uses drifted holdings observable at decision time. Realized fees, slippage and impact come from `options` for every method. `cost_bps` affects the optimization only.
+
+Read `methods[name].stats` for actual turnover, costs, drawdown and net performance. Each method's `folds` records target weights, net returns, turnover and predicted minus realized risk. Compare their `risk_rmse` and `risk_mae` on the per-interval scale. Realized risk is the sample standard deviation of gross returns on the weights actually held. `mean_concentration` averages Σw² of fold targets. `mean_weight_change` averages L1 target shifts across consecutive folds. Keep a separate final holdout if these comparisons guide method selection.
+
+Allow 1–20 assets, up to 200,000 entries per input matrix, up to 20 views and 1–8 distinct methods. Training and testing each require at least two returns. Use 1–64 complete folds, with folds × train × N² ≤ 30 million. Total simulated asset intervals are capped at two million, including a conservative allowance for prefix replays when computing turnover penalties. These comparisons also draw on the local study notes `kaist/lect/docs/quant/05_portfolio_construction.md` about estimator risk and out-of-sample evaluation.
 
 ## Generate a target path
 
