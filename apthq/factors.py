@@ -8,6 +8,7 @@ https://alphalens.ml4trading.io/api-reference.html (IC and rank autocorrelation)
 import math
 from statistics import fmean, stdev
 
+from .inference import hac_mean
 from .metrics import _numbers
 
 
@@ -75,7 +76,9 @@ def _factor_persistence(scores, h):
     return (fmean(values) if values else None), len(values)
 
 
-def _factor_horizon(prices, scores, h, quantiles, lag):
+def _factor_horizon(prices, scores, h, quantiles, lag, dates, details, hac_lags):
+    timeline = []
+    ic_path = []
     ics, buckets = [], []
     available = max(0, len(prices) - h - lag)
     for t in range(available):
@@ -85,17 +88,38 @@ def _factor_horizon(prices, scores, h, quantiles, lag):
             if value is not None:
                 row.append(value)
                 returns.append(b / a - 1)
-        if len(row) < 2 or min(row) == max(row):
+        eligible = len(row) >= 2 and min(row) != max(row)
+        ic = _factor_corr(row, returns) if eligible else None
+        ic_path.append(ic)
+        if details:
+            timeline.append(
+                {
+                    "date": dates[t] if dates is not None else t,
+                    "index": t,
+                    "start": t + lag,
+                    "end": t + lag + h,
+                    "ic": ic,
+                    "assets": len(row),
+                    "bucket_mass": len(row) / quantiles
+                    if eligible and len(row) >= quantiles
+                    else 0,
+                    "quantile_returns": None,
+                }
+            )
+        if not eligible:
             continue
-        ic = _factor_corr(row, returns)
         if ic is not None:
             ics.append(ic)
         if len(row) >= quantiles:
             buckets.append(_factor_buckets(row, returns, quantiles))
+            if details:
+                timeline[-1]["quantile_returns"] = buckets[-1]
     averages = [fmean(column) for column in zip(*buckets)] if buckets else None
     mean = fmean(ics) if ics else None
     sd = stdev(ics) if len(ics) >= 2 else None
     return {
+        **({"observations": timeline} if details else {}),
+        **({"hac": hac_mean(ic_path, hac_lags)} if hac_lags is not None else {}),
         "available_rows": available,
         "ic_n": len(ics),
         "rank_ic": mean,
@@ -108,7 +132,16 @@ def _factor_horizon(prices, scores, h, quantiles, lag):
     }
 
 
-def factor_report(prices, scores, horizons=(1, 5, 10), quantiles=3, lag=1):
+def factor_report(
+    prices,
+    scores,
+    horizons=(1, 5, 10),
+    quantiles=3,
+    lag=1,
+    dates=None,
+    details=False,
+    hac_lags=None,
+):
     """Score[t] predicts returns from t+lag to t+lag+h. Missing scores use None.
 
     Signal persistence uses the common universe at t and t+h, independently
@@ -139,6 +172,16 @@ def factor_report(prices, scores, horizons=(1, 5, 10), quantiles=3, lag=1):
     n = len(prices[0])
     if n < 2 or len(prices) * n > 200000 or len(prices) * n * len(horizons) > 1000000:
         raise ValueError("need 2+ assets, up to 200k cells and 1M cells × horizons")
+    if dates is not None and (
+        len(dates) != len(prices) or any(a >= b for a, b in zip(dates, dates[1:]))
+    ):
+        raise ValueError("one ordered date per row required")
+    if hac_lags is not None and (
+        type(hac_lags) is not int
+        or hac_lags < 0
+        or (hac_lags + 1) * len(prices) * len(horizons) > 5000000
+    ):
+        raise ValueError("use nonnegative lags within 5M row-lag-horizon products")
     missing = 0
     for x, y in zip(prices, scores):
         if any(not isinstance(row, (list, tuple)) or len(row) != n for row in (x, y)):
@@ -162,7 +205,7 @@ def factor_report(prices, scores, horizons=(1, 5, 10), quantiles=3, lag=1):
         half_life = math.log(0.5) / math.log(phi)
     rows = {}
     for h in horizons:
-        summary = _factor_horizon(prices, scores, h, quantiles, lag)
+        summary = _factor_horizon(prices, scores, h, quantiles, lag, dates, details, hac_lags)
         summary["signal_autocorrelation"], summary["autocorrelation_n"] = persistence[h]
         rows[str(h)] = summary
     return {

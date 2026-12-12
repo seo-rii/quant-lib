@@ -42,3 +42,5 @@ This retrospective analysis can use later dates to select an earlier test winner
 ## Sources
 
 The split and rank design follows Bailey, Borwein, López de Prado and Zhu, [The Probability of Backtest Overfitting](https://www.davidhbailey.com/dhbpapers/backtest-prob.pdf). Utility and neutral ties are choices in this implementation. Local references include `kaist/lect/docs/quant/03_validation_and_leakage.md` on PBO and `17_systematic_research_engineering.md` on recording every trial.
+
+This ranking diagnostic uses already generated paths. It does not refit a model or establish a temporal null. For a fixed strategy and benchmark, resample the same contiguous date blocks jointly to retain their covariance.

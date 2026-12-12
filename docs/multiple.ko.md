@@ -41,3 +41,5 @@ print(fixed["psr"], search["benchmark"], search["dsr"])
 ## 참고 자료
 
 로컬 퀀트 강의 3·17장에서 비교 집합과 실험 기록 원칙을 참고했습니다. [statsmodels](https://www.statsmodels.org/stable/generated/statsmodels.stats.multitest.multipletests.html)와 [R p.adjust](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/p.adjust.html)에서 보정법을, [Bailey와 López de Prado 논문 식 1~2](https://davidhbailey.com/dhbpapers/deflated-sharpe.pdf)에서 선택 편향 기준값을 대조했습니다.
+
+선택 전에 가설군을 정의하고 실패·중복 인자·후속 실험을 같은 family ID로 연결하세요. effective_trials의 가정과 민감도를 남기세요. 고유값 요약만으로 시행 수를 확정하기 어렵습니다. **평균** 비교에는 같은 날짜의 차이와 [HAC](factors.ko.md)를 씁니다. 샤프 자체는 [Lo의 연구](https://rpc.cfainstitute.org/research/financial-analysts-journal/2002/the-statistics-of-sharpe-ratios)를 참고하세요. PSR의 표본 수를 유효 표본 수로 바꾸는 것만으로 시계열 의존성이 보정되지는 않습니다.

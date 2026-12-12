@@ -33,3 +33,5 @@ With these synthetic prices, momentum scores about 0.02557. Two of nine random m
 ## References
 
 The local quant notes on synthetic nulls in chapter 17 motivated redoing the full search. The single-series sign model is a separate adaptation. We consulted [Phipson and Smyth](https://pubmed.ncbi.nlm.nih.gov/21044043/) on the finite-sample count and the [SciPy randomization test notes](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.permutation_test.html) on near ties.
+
+The conditional fair-sign null is specific to this generator. This is not a general Reality Check. Learned preprocessing, feature choice and refitting must be repeated inside every simulated search if they were part of selection. Bootstrapping fixed realized returns answers a different question.

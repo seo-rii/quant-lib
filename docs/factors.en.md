@@ -46,3 +46,27 @@ Allow 2–50,000 rows, at least two assets, up to 200,000 cells per matrix, 1–
 ## Sources
 
 The local notes `kaist/lect/docs/quant/04_factor_research.md` cover signal decay and timing. The companion chapter `06_backtesting_and_diagnostics.md` covers IC, ICIR and spread. The public [Alphalens performance reference](https://alphalens.ml4trading.io/api-reference.html#module-alphalens.performance) also describes rank IC and factor autocorrelation. Fractional tie handling and the half-life filter above specify this implementation.
+
+## Date alignment and uncertainty
+
+Pass ordered dates and details=True to include decision labels, execution and valuation indices, valid asset counts, effective bucket mass (fractional under ties), IC and quantile returns per eligible date. Missing IC stays None. Match dates across candidates before comparison. For each horizon a chosen hac_lags adds uncertainty for the **mean** IC. Rows with unavailable future prices at the end are outside the eligible set.
+
+```python
+from apthq.factors import factor_report
+from apthq.inference import hac_mean
+from apthq.alpha import factor_experiment
+
+p = [[1, 1], [2, 1], [2, 2], [2, 3]]
+s = [[1, 2]] * 4
+r = factor_report(p, s, [1], 2, lag=0, dates=list("abcd"), details=True, hac_lags=1)
+assert r["horizons"]["1"]["observations"][0]["ic"] == -1
+assert r["horizons"]["1"]["hac"]["nobs"] == 3
+print(hac_mean([0.01, 0.02, -0.02], lags=1, benchmark=[0, 0.01, 0]))
+print(factor_experiment(p, s, holding=2, cap=0.25, options={"fee_bps": 2})["stats"])
+```
+
+For [Newey–West](https://www.nber.org/papers/t0055), set z to deviations from the observed mean, zero on missing rows without collapsing elapsed bars. The SE is the square root of Σz² + 2Σₖ(1−k/(L+1))Σₜ zₜ zₜ₋ₖ, divided by the number of valid dates. No finite-sample correction. The normal interval assumes enough regular observations, weak dependence and meaningful missingness. Constant samples have zero SE and no interval. Fewer than two values or L ≥ valid count yields insufficient. Check multiple bandwidths including h−1 for overlapping h-bar labels. Dependence can extend further.
+
+`neutralize` removes available group means then projects out within-group styles by reorthogonalized QR, rejecting singular designs. `factor_experiment` takes time-indexed groups, styles and optional betas. Supply only contemporaneously available exposures. Holding H equally funded cohorts leaves cash during warm-up. Scale all positions to the per-name cap, then apply the lag and [costs](costs.en.md). Long-only clipping changes neutrality. Missing scores block new allocations, existing sleeves run off. This assumes every trade can execute. For halts use an explicit order simulator. The mean rank change uses the common names. Drift, terminal exits and fees affect realized turnover even if ranks stay unchanged. Net, gross, beta and squared normalized concentration describe executed positions.
+
+[Integer trace](../examples/factor_trade.py) converts scores 3,1,2 into half capital in A. With 1,000 cash and mid 100, bid/ask 99/101, request 5 and fill 3 at 101. Cancel two, pay .303, mark at 104. Net P&L is 8.697 with no additional spread charge.

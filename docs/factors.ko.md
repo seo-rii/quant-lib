@@ -46,3 +46,27 @@ assert out["horizons"]["2"]["rank_ic"] is None
 ## 참고 자료
 
 로컬 `kaist/lect/docs/quant/04_factor_research.md`의 신호 감쇠와 시점 정렬, `06_backtesting_and_diagnostics.md`의 IC·ICIR·분위 차이를 참고했습니다. 공개 [Alphalens 성과 진단 문서](https://alphalens.ml4trading.io/api-reference.html#module-alphalens.performance)에서도 순위 IC와 팩터 자기상관을 다룹니다. 동점의 비례 배분과 반감기 표시 조건은 위 명세를 따릅니다.
+
+## 날짜 정렬과 불확실성
+
+정렬한 dates와 details=True를 지정하면 결정일·체결 및 평가 인덱스·유효 종목 수·동점 분할 후 분위당 유효 질량·IC·분위 수익률을 반환합니다. 결측 IC는 None으로 남기고 후보 간 공통 날짜를 맞춰 비교합니다. hac_lags를 주면 기간별 **평균** IC의 불확실성을 계산합니다. 끝에서 미래 가격이 없는 행은 평가 대상에서 빠집니다.
+
+```python
+from apthq.factors import factor_report
+from apthq.inference import hac_mean
+from apthq.alpha import factor_experiment
+
+p = [[1, 1], [2, 1], [2, 2], [2, 3]]
+s = [[1, 2]] * 4
+r = factor_report(p, s, [1], 2, lag=0, dates=list("abcd"), details=True, hac_lags=1)
+assert r["horizons"]["1"]["observations"][0]["ic"] == -1
+assert r["horizons"]["1"]["hac"]["nobs"] == 3
+print(hac_mean([0.01, 0.02, -0.02], lags=1, benchmark=[0, 0.01, 0]))
+print(factor_experiment(p, s, holding=2, cap=0.25, options={"fee_bps": 2})["stats"])
+```
+
+[Newey–West](https://www.nber.org/papers/t0055) 계산에서 z는 유효값의 평균을 뺀 값입니다. 결측은 시간 간격을 유지하고 z에만 0을 둡니다. Σz² + 2Σₖ(1−k/(L+1))Σₜ zₜ zₜ₋ₖ의 제곱근을 유효 날짜 수로 나누며 소표본 보정은 없습니다. 정규근사 구간은 충분한 등간격 표본, 약한 의존성, 타당한 결측 가정을 요구합니다. 상수 표본은 표준오차 0에 구간은 없고, 유효값이 둘 미만이거나 L 이상을 관측하지 못하면 insufficient입니다. h구간 중첩 수익률은 h−1을 포함해 여러 시차를 비교하세요. 의존성은 더 길 수 있습니다.
+
+`neutralize`는 유효한 그룹 평균을 뺀 후 그룹 내 스타일을 재직교화 QR로 제거합니다. 특이한 설계는 거부합니다. `factor_experiment`에는 시점별 그룹·스타일·선택적 베타를 넣습니다. 당시 알고 있던 노출만 쓰세요. H개 진입 시점에 균등 배분해 예열 중 일부는 현금입니다. 종목 상한에 맞춰 비중을 일괄 축소하고 지연과 [비용](costs.ko.md)을 적용합니다. 매수 전용 제한은 중립성을 바꿉니다. 결측 점수는 새 진입에서 제외하고 기존 비중은 만기까지 둡니다. 전량 거래를 가정하므로 거래정지는 별도 주문 시뮬레이터에서 처리하세요. 평균 순위 변화는 공통 종목만 사용합니다. 순위가 같아도 비중 변동·청산·비용 때문에 회전율은 달라집니다. 총노출·순노출·베타·정규화 비중 제곱합은 실제 보유 비중으로 구합니다.
+
+[정수 체결 예제](../examples/factor_trade.py)는 점수 3,1,2로 자본의 절반을 A에 배정합니다. 자본 1,000, 중간가 100, 호가 99/101에서 5개 주문 후 101에 3개 체결됩니다. 2개 취소 후 수수료 .303을 내고 104로 평가하면 순손익은 8.697입니다. 스프레드를 다시 차감하지 않습니다.

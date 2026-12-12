@@ -6,8 +6,10 @@ import ast
 import math
 from statistics import fmean
 
+from .backtest import replay
 from .factors import ranks
 from .indicators import RollingStats
+from .inference import neutralize
 from .portfolio import _pf_float, _pf_matrix
 
 
@@ -159,3 +161,67 @@ def factor_weights(scores, gross=1.0, long_only=False):
         denom = math.fsum(map(abs, weights))
         out.append([x / denom * gross if denom else 0.0 for x in weights])
     return out
+
+
+def factor_experiment(
+    prices, scores, holding=1, cap=1.0, groups=None, styles=None, betas=None, options=None
+):
+    """Equal capital sleeves. Exposures are measured on actual pre-return positions."""
+    prices = _pf_matrix(prices, minimum=2, positive=True)
+    n, m = len(prices), len(prices[0])
+    if not 1 <= holding <= n or type(holding) is not int or not 0 < _pf_float(cap) <= 1:
+        raise ValueError("invalid holding or asset cap")
+    if n * m > 200000 or len(scores) != n or any(len(row) != m for row in scores):
+        raise ValueError("align price and score panels, maximum 200k cells")
+    if any(x is not None and len(x) != n for x in (styles, groups, betas)):
+        raise ValueError("panel length mismatch")
+    if betas is not None:
+        betas = _pf_matrix(betas)
+        if len(betas[0]) != m:
+            raise ValueError("beta panel width mismatch")
+    opts = options or {}
+    adjusted = [
+        neutralize(
+            row, None if groups is None else groups[t], None if styles is None else styles[t]
+        )
+        for t, row in enumerate(scores)
+    ]
+    sleeves = factor_weights(
+        adjusted, opts.get("gross_limit", 1.0), opts.get("long_only", False)
+    )
+    path = []
+    total = [0.0] * m
+    moves = []
+    for t, row in enumerate(sleeves):
+        for j, x in enumerate(row):
+            total[j] += x - (sleeves[t - holding][j] if t >= holding else 0.0)
+        nominal = [x / holding for x in total]
+        # Uniform scaling retains neutrality. Excess capital stays in cash.
+        scale = cap / max(cap, max(map(abs, nominal)))
+        path.append([x * scale for x in nominal])
+        if t:
+            prev, now = adjusted[t - 1], adjusted[t]
+            common = [j for j in range(m) if prev[j] is not None and now[j] is not None]
+            if len(common) > 1:
+                p, q = [ranks([r[j] for j in common]) for r in (prev, now)]
+                moves.append(fmean(abs(a - b) for a, b in zip(p, q)) / (len(common) - 1))
+    trial = replay(prices, path, **opts)
+    weights = trial["weights"]
+
+    def exposure(row):
+        gross = math.fsum(map(abs, row))
+        return math.fsum((x / gross) ** 2 for x in row) if gross else 0.0
+
+    return {
+        "stats": trial["stats"],
+        "latest_target": path[-1],
+        "mean_rank_change": fmean(moves) if moves else None,
+        "mean_gross": fmean(math.fsum(map(abs, r)) for r in weights),
+        "mean_net": fmean(math.fsum(r) for r in weights),
+        "mean_concentration": fmean(map(exposure, weights)),
+        "mean_beta": None
+        if betas is None
+        else fmean(
+            math.fsum(x * b for x, b in zip(r, betas[t])) for t, r in enumerate(weights)
+        ),
+    }

@@ -41,3 +41,5 @@ The default treats all trials as independent. A justified integer effective coun
 ## References
 
 Local quant notes, chapters 3 and 17, motivated the comparison family and experiment history. We checked [statsmodels](https://www.statsmodels.org/stable/generated/statsmodels.stats.multitest.multipletests.html) and [R p.adjust](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/p.adjust.html) for the corrections and [Bailey and López de Prado, equations 1–2](https://davidhbailey.com/dhbpapers/deflated-sharpe.pdf) for the selection benchmark.
+
+Define the hypothesis family before selection. Keep failures, repeated parameters and follow-ups under one family ID. Report sensitivity of effective_trials. An eigenvalue heuristic alone cannot justify a trial count. Use paired differences and [HAC](factors.en.md) to assess **mean** differences. For Sharpe itself see [Lo](https://rpc.cfainstitute.org/research/financial-analysts-journal/2002/the-statistics-of-sharpe-ratios). Substituting an effective sample size into PSR does not provide dependence-robust Sharpe inference.

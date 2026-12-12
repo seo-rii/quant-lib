@@ -33,3 +33,5 @@ print(out["candidate"], out["observed_max"], out["exceedances"], out["pvalue"])
 ## 참고 자료
 
 로컬 퀀트 강의 17장의 합성 귀무모형 실험에서 전체 탐색을 반복하는 아이디어를 참고했습니다. 단일 시계열 부호 무작위화는 별도로 구현했습니다. [Phipson과 Smyth](https://pubmed.ncbi.nlm.nih.gov/21044043/)에서 유한 표본의 p값 계산을, [SciPy 무작위화 검정 안내서](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.permutation_test.html)에서 근접한 값의 동점 처리를 참고했습니다.
+
+공정한 독립 부호라는 조건부 귀무가설은 이 생성기에만 해당합니다. 일반적인 Reality Check로 해석하지 마세요. 학습 전처리·특징 선택·재적합이 탐색에 포함됐다면 각 모의 경로에서 다시 수행해야 합니다. 고정된 실현 수익률을 재표집하면 다른 질문에 답하게 됩니다.
