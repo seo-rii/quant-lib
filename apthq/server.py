@@ -21,7 +21,9 @@ def _error(rid, code, message):
 
 
 class Session:
-    def __init__(self, columns=None):
+    def __init__(self, columns=None, group=None):
+        self.services = descriptors(group)
+        self.keys = {d["name"] for d in self.services}
         self.columns = columns
         self.version = None
         self.ready = False
@@ -57,10 +59,10 @@ class Session:
         elif not self.ready:
             return _error(rid, -32002, "Session not initialized")
         elif method == "tools/list":
-            result = {"tools": descriptors()}
+            result = {"tools": self.services}
         elif method == "tools/call":
             name = params.get("name")
-            if not isinstance(name, str) or name not in {d["name"] for d in descriptors()}:
+            if not isinstance(name, str) or name not in self.keys:
                 return _error(rid, -32602, "Unknown tool")
             try:
                 data = call(name, params.get("arguments", {}), self.columns)
@@ -80,8 +82,8 @@ class Session:
         return {"jsonrpc": "2.0", "id": rid, "result": result}
 
 
-def serve(columns=None):
-    session = Session(columns)
+def serve(columns=None, group=None):
+    session = Session(columns, group)
     stream = sys.stdin.buffer
     while True:
         line = stream.readline(MAX_LINE + 1)

@@ -9,6 +9,8 @@ from pathlib import Path
 
 MODULES = (
     "metrics",
+    "decision",
+    "shortfall",
     "indicators",
     "signals",
     "portfolio",
@@ -27,6 +29,7 @@ MODULES = (
     "multiple",
     "volatility",
     "technical",
+    "forecast",
     "autoreg",
     "stopping",
     "probability",
@@ -34,6 +37,7 @@ MODULES = (
     "options",
     "allocation",
     "pairs",
+    "change",
     "slicing",
     "data",
     "learning",

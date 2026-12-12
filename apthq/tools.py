@@ -12,10 +12,13 @@ from . import (
     alpha,
     audit,
     autoreg,
+    change,
     data,
+    decision,
     derivatives,
     execution,
     factors,
+    forecast,
     indicators,
     inference,
     learning,
@@ -31,13 +34,14 @@ from . import (
     pricing,
     probability,
     research,
+    shortfall,
     signals,
     slicing,
     stopping,
     technical,
     volatility,
 )
-from .allocation import allocation_report, compare_allocations, estimate_covariance
+from .allocation import allocation_report, compare_allocations, cvar_check, estimate_covariance
 from .backtest import backtest, replay, trade_cost
 
 
@@ -211,7 +215,9 @@ OPTIONS = _obj(
 OPTIONS["description"] = (
     "Default lag 1, costs 0 bps, periods 1, gross_limit 1. long_only clips named signals."
 )
+TIMING = _enum("precommitted", "selection_lag")
 SEARCH = {
+    "eligibility": _enum("from_start", "common_ready"),
     "prices": PRICE,
     "candidates": _array(SPEC, 64),
     "objective": _enum("utility", "total_return", "sharpe", "sortino", "calmar"),
@@ -257,6 +263,17 @@ def catalog():
             for name, fn in signals.STRATEGIES.items()
         },
         "default_candidates": list(research.DEFAULT_CANDIDATES),
+        "groups": GROUPS,
+        "example_keys": "examples/calls.json uses each tool name",
+        "limits": {
+            "numeric_vector": 50000,
+            "csv_assets": 32,
+            "csv_cells": 200000,
+            "candidates": 64,
+            "walk_forward_folds": 32,
+            "single_schema": "apthq list NAME",
+        },
+        "retrospective": "Training comparisons, forecast losses, future labels and fill diagnostics are for evaluation only.",
     }
 
 
@@ -324,9 +341,13 @@ def single(prices, candidate=None, targets=None, options=None, tail=0):
     "Rank up to 64 candidates in sample. Utility is total return minus max drawdown.",
     **SEARCH,
 )
-def ranking(prices, candidates=None, objective="utility", options=None):
+def ranking(
+    prices, candidates=None, objective="utility", options=None, eligibility="from_start"
+):
     return {
-        "ranking": research.compare(prices, _choices(candidates), objective, **_opts(options))
+        "ranking": research.compare(
+            prices, _choices(candidates), objective, eligibility, **_opts(options)
+        )
     }
 
 
@@ -337,13 +358,32 @@ def _choices(candidates):
 @_tool(
     "experiment",
     "Select by expanding training windows. Evaluate flat test folds, stress the last pick, resample net returns. Counts are intervals.",
+    reference_timing=TIMING,
     **FOLDS,
 )
 def experiment(
-    prices, train, test, candidates=None, gap=0, objective="utility", seed=42, options=None
+    prices,
+    train,
+    test,
+    candidates=None,
+    gap=0,
+    objective="utility",
+    seed=42,
+    options=None,
+    eligibility="from_start",
+    reference_timing="precommitted",
 ):
     return research.experiment(
-        prices, train, test, _choices(candidates), gap, objective, seed, **_opts(options)
+        prices,
+        train,
+        test,
+        _choices(candidates),
+        gap,
+        objective,
+        seed,
+        eligibility,
+        reference_timing,
+        **_opts(options),
     )
 
 
@@ -353,10 +393,17 @@ def experiment(
     **FOLDS,
 )
 def walk_forward(
-    prices, train, test, candidates=None, gap=0, objective="utility", options=None
+    prices,
+    train,
+    test,
+    candidates=None,
+    gap=0,
+    objective="utility",
+    options=None,
+    eligibility="from_start",
 ):
     result = research.walk_forward(
-        prices, train, test, _choices(candidates), gap, objective, **_opts(options)
+        prices, train, test, _choices(candidates), gap, objective, eligibility, **_opts(options)
     )
     result.pop("returns")
     return result
@@ -521,6 +568,8 @@ PASSIVE_EVENT = _obj(
     events=_array(PASSIVE_EVENT, 10000),
     inventory_limit=INT,
     clock=_enum("event", "market", "timestamp"),
+    cancel_policy=_enum("event", "carry"),
+    cancel_ratio=_array(INT, 2),
     horizons=_array(INT, 16),
 )
 def passive_replay(
@@ -531,6 +580,8 @@ def passive_replay(
     horizons=None,
     initial_cash=0.0,
     clock="event",
+    cancel_policy="event",
+    cancel_ratio=None,
 ):
     result = making.passive_replay(
         events,
@@ -540,6 +591,8 @@ def passive_replay(
         (1, 5) if horizons is None else horizons,
         initial_cash,
         clock,
+        cancel_policy,
+        cancel_ratio,
     )
     for key in ("open_orders", "fills"):
         result[key + "_count"] = len(result[key])
@@ -818,10 +871,16 @@ AUDIT_FIELDS = dict(SEARCH, objective=_enum("utility", "total_return"), seed=INT
     **AUDIT_FIELDS,
 )
 def null_search(
-    prices, candidates=None, objective="utility", samples=39, seed=42, options=None
+    prices,
+    candidates=None,
+    objective="utility",
+    samples=39,
+    seed=42,
+    options=None,
+    eligibility="from_start",
 ):
     return nulls.null_search(
-        prices, _choices(candidates), objective, samples, seed, **_opts(options)
+        prices, _choices(candidates), objective, samples, seed, eligibility, **_opts(options)
     )
 
 
@@ -837,6 +896,7 @@ _tool(
     "audit",
     "Check the entire search on a prefix. Freeze the winner before evaluating the holdout with stressed costs.",
     train=INT,
+    reference_timing=TIMING,
     **AUDIT_FIELDS,
 )
 def run_audit(
@@ -849,6 +909,8 @@ def run_audit(
     samples=39,
     seed=42,
     options=None,
+    eligibility="from_start",
+    reference_timing="selection_lag",
 ):
     return audit.audit(
         prices,
@@ -859,6 +921,8 @@ def run_audit(
         objective,
         samples,
         seed,
+        eligibility,
+        reference_timing,
         **_opts(options),
     )
 
@@ -931,8 +995,11 @@ _tool(
     scores=_array(MAYBE_NUM, 2048),
     groups=_array(TEXT, 2048),
     styles=MATRIX,
+    details=BOOL,
 )
-def neutralized(scores, groups=None, styles=None):
+def neutralized(scores, groups=None, styles=None, details=False):
+    if details:
+        return inference.neutralize(scores, groups, styles, True)
     return {"residuals": inference.neutralize(scores, groups, styles)}
 
 
@@ -957,6 +1024,14 @@ METHOD = _enum(
     "pca",
     "cost_aware",
     "black_litterman",
+    "hrp_tree",
+    "bl_cost_aware",
+)
+PENALTIES = _obj(
+    {
+        k: {"anyOf": [NUM, _array(NUM, 20)]}
+        for k in ("buy_cost_bps", "sell_cost_bps", "impact_bps")
+    }
 )
 VIEWS = _obj({"prior": VECTOR, "p": MATRIX, "q": VECTOR, "omega": MATRIX, "tau": NUM})
 _tool(
@@ -974,12 +1049,13 @@ _tool(
     current=VECTOR,
     expected=VECTOR,
     views=VIEWS,
+    optimizer_costs=PENALTIES,
 )(allocation_report)
 _tool(
     "compare_allocations",
     "Rolling common dates and costs for allocation methods. Long only. Compare realized net returns and risk errors.",
     prices=MARKET,
-    methods=_array(METHOD, 8),
+    methods=_array(METHOD, 10),
     estimator=ESTIMATOR,
     options=_obj(
         {
@@ -989,12 +1065,14 @@ _tool(
         }
     ),
     views=VIEWS,
+    optimizer_costs=PENALTIES,
 )(compare_allocations)
 _tool(
     "arima_test",
     "Train once. Compare forecast error and interval coverage at a common horizon.",
     values=SERIES,
     train=INT,
+    details=BOOL,
 )(autoreg.arima_test)
 _tool(
     "ou_sensitivity",
@@ -1089,10 +1167,141 @@ _tool(
     available_at=_array(MAYBE_INT),
     as_of=INT,
     regimes=_array(TEXT),
+    reservation=_enum("scale", "reject"),
 )(probability.probability_validation)
 
 
-def descriptors():
+_tool(
+    "test_budget",
+    "Check Monte Carlo resolution before screening a family of pairs.",
+    assets=INT,
+)(multiple.test_budget)
+_tool(
+    "cusum",
+    "Two-sided first alarm on standardized observations. No policy change.",
+    values=SERIES,
+)(change.cusum)
+_tool(
+    "pair_alarm",
+    "Freeze hedge and innovation scale in formation, then monitor residuals.",
+    x=PRICE,
+    y=PRICE,
+    formation=INT,
+    prewhiten=BOOL,
+)(change.pair_alarm)
+_tool(
+    "sum_sharpe",
+    "Arithmetic sum Sharpe on per-period excess returns, including serial covariance.",
+    excess=SERIES,
+    periods=INT,
+)(forecast.sum_sharpe)
+_tool(
+    "cvar_check", "Compare fixed portfolio tail mean with the CVaR objective.", changes=SERIES
+)(cvar_check)
+_tool(
+    "implementation_shortfall",
+    "Signed parent quantity. Reconcile delay, execution, missed shares and explicit cash costs.",
+    quantity=INT,
+    fills=_array(
+        _obj({"quantity": INT, "price": NUM, "fee": NUM}, ["quantity", "price"]), 4096
+    ),
+)(shortfall.implementation_shortfall)
+_tool(
+    "cumulative_impact",
+    "Compare independent and cumulative square-root impact within one same-side liquidity bucket.",
+    slices=_array(NUM, 4096),
+)(shortfall.cumulative_impact)
+_tool(
+    "inventory_policy",
+    "Finite horizon immediate inventory decisions. Up to 4096 time-state cells.",
+    horizon=INT,
+    terminal=_array(NUM, 128),
+)(decision.inventory_policy)
+_tool(
+    "book_forecast",
+    "Train on a book prefix, compare frozen next mid changes after delay and explicit costs.",
+    quotes=_array(
+        _obj(
+            {"bid": NUM, "ask": NUM, "bid_size": INT, "ask_size": INT},
+            ["bid", "ask", "bid_size", "ask_size"],
+        ),
+        512,
+    ),
+    train=INT,
+    prior=_enum("global", "zero"),
+)(making.book_forecast)
+_tool(
+    "competing_events",
+    "First fills, cancellation acknowledgements, moves and right censoring. Include losing quotes.",
+    observations=_array(
+        _obj(
+            {
+                "step": INT,
+                "event": _enum("fill", "cancel_ack", "move", "censored"),
+                "markout": NUM,
+            },
+            ["step", "event"],
+        ),
+        4096,
+    ),
+    horizon=INT,
+)(making.competing_events)
+_tool(
+    "option_chain_checks",
+    "European calls for one expiry. Check slope, convexity and optional parity.",
+    quotes=_array(_obj({"strike": NUM, "call": NUM, "put": NUM}, ["strike", "call"]), 256),
+)(options.option_chain_checks)
+_LOSS_ROW = _obj(
+    {
+        "asset": TEXT,
+        "decision": INT,
+        "target_end": INT,
+        "horizon": INT,
+        "available_at": MAYBE_INT,
+        "actual": MAYBE_NUM,
+        "prediction": MAYBE_NUM,
+        "reference": MAYBE_NUM,
+        "fold": INT,
+        "fit_id": TEXT,
+        "candidate_id": TEXT,
+        "cost": NUM,
+        "position": NUM,
+        "net_return": NUM,
+        "weight": NUM,
+        "status": _enum("ok", "warmup", "missing", "pending", "ineligible"),
+    },
+    [
+        "asset",
+        "decision",
+        "target_end",
+        "horizon",
+        "available_at",
+        "actual",
+        "prediction",
+        "reference",
+    ],
+)
+_tool(
+    "loss_table",
+    "Compare same-target forecast losses by decision date with paired HAC and explicit pending dates.",
+    rows=_array(_LOSS_ROW, 256),
+    as_of=INT,
+    metric=_enum("squared", "absolute", "qlike", "brier", "log"),
+)(forecast.loss_table)
+
+GROUPS = {
+    "research": "diagnostics snapshot signals backtest compare walk_forward experiment stress bootstrap performance adjust_pvalues probabilistic_sharpe deflated_sharpe pbo audit null_search as_of hac_mean learning_test test_budget sum_sharpe loss_table".split(),
+    "portfolio": "allocation portfolio_replay position_size alpha_replay factor_report neutralize factor_experiment estimate_covariance allocation_report compare_allocations cvar_check".split(),
+    "series": "volatility_test arima_forecast ou_fit ou_path technicals atr_trailing volume_filter arima_test ou_sensitivity engle_granger pairs_lab cusum pair_alarm".split(),
+    "execution": "book book_replay passive_replay hedge_order sweep maker_quote target_order schedule trade_cost order_ledger post_only_quote quote_calibration execution_schedule implementation_shortfall cumulative_impact book_forecast competing_events".split(),
+    "probability": "kelly bayes beta_predictive game_edge optimal_stopping bayesian_stopping calibration probability_validation inventory_policy".split(),
+    "pricing": "black_scholes implied_vol monte_carlo put_call_parity delta_hedge bond_metrics vasicek_discount iv_diagnostics greek_check crr_price asian_option option_chain_checks".split(),
+}
+
+
+def descriptors(group=None):
+    if group is not None and group not in GROUPS:
+        raise ValueError("unknown group")
     return [
         {
             "name": name,
@@ -1106,6 +1315,7 @@ def descriptors():
             },
         }
         for name, (_, desc, schema) in _REGISTRY.items()
+        if group is None or name == "catalog" or name in GROUPS[group]
     ]
 
 
@@ -1207,6 +1417,10 @@ def call(name, arguments, columns=None):
             folds = (n - 1 - args["train"] - args.get("gap", 0)) // args["test"]
         if folds > 32 or n * folds * len(_choices(args.get("candidates"))) > 1000000:
             raise ValueError("limit 32 folds and 1M price x fold x candidate evaluations")
+    if name == "arima_test" and args.get("details") and len(args["values"]) > 512:
+        raise ValueError("detailed arima_test is limited to 512 rows")
+    if name == "inventory_policy" and args["horizon"] * 2 * (1 + args.get("limit", 1)) > 4096:
+        raise ValueError("limit 4096 time-state cells")
     if name == "bootstrap" and len(args["changes"]) * args.get("samples", 200) > 10000000:
         raise ValueError("limit 10M resampled observations")
     result = fn(**args)

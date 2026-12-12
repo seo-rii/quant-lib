@@ -71,5 +71,17 @@
   "crr_price": {"spot":100,"strike":100,"years":1,"rate":0.05,"vol":0.2,"kind":"put","american":true},
   "asian_option": {"spot":100,"strike":100,"years":1,"rate":0.05,"vol":0.2,"pairs":1024,"pilot":128},
   "learning_test": {"features":[[0,0],[1,1],[2,2],[3,0],[4,1],[5,2],[6,0],[7,1],[8,2],[9,0]],"labels":[0,1,2,3,4,5,6,7,8,9],"times":[0,1,2,3,4,5,6,7,8,9],"label_start":[1,2,3,4,5,6,7,8,9,10],"label_end":[2,3,4,5,6,7,8,9,10,11],"label_available_at":[2,3,4,5,6,7,8,9,10,11],"train":6,"test":2,"warmup":1},
-  "probability_validation": {"probabilities":[0.2,0.7,0.5,0.6,0.7,0.3,0.6,0.9,0.4,0.2,0.7,0.75],"outcomes":[0,1,1,1,1,0,0,1,0,0,1,0],"train":4,"calibrate":4,"bins":2,"min_count":2,"cost_bps":3}
+  "probability_validation": {"probabilities":[0.2,0.7,0.5,0.6,0.7,0.3,0.6,0.9,0.4,0.2,0.7,0.75],"outcomes":[0,1,1,1,1,0,0,1,0,0,1,0],"train":4,"calibrate":4,"bins":2,"min_count":2,"cost_bps":3},
+  "test_budget": {"assets":20,"simulations":1999,"observations":120},
+  "cusum": {"values":[0.5,1.5,1.5,1.5,-5],"threshold":2},
+  "pair_alarm": {"y":"@close","x":"@peer","formation":80,"threshold":10},
+  "sum_sharpe": {"excess":[0.01,0.02,0.03,0.04,-0.02],"periods":2},
+  "cvar_check": {"changes":[-0.02,-0.01,0.01,0.02],"confidence":0.75},
+  "implementation_shortfall": {"quantity":10,"decision":100,"arrival":101,"terminal":104,"fills":[{"quantity":6,"price":102,"fee":1}]},
+  "cumulative_impact": {"slices":[2500,2500,2500,2500],"adv":10000,"impact_bps_at_adv":20},
+  "inventory_policy": {"horizon":2,"persistence":0.9},
+  "book_forecast": {"quotes":[{"bid":99,"ask":101,"bid_size":1,"ask_size":2},{"bid":100,"ask":102,"bid_size":2,"ask_size":2},{"bid":99,"ask":101,"bid_size":3,"ask_size":2},{"bid":100,"ask":102,"bid_size":1,"ask_size":2},{"bid":101,"ask":103,"bid_size":2,"ask_size":2},{"bid":102,"ask":104,"bid_size":3,"ask_size":2},{"bid":101,"ask":103,"bid_size":1,"ask_size":2},{"bid":100,"ask":102,"bid_size":2,"ask_size":2}],"train":4},
+  "competing_events": {"observations":[{"step":1,"event":"fill","markout":2},{"step":1,"event":"censored"},{"step":2,"event":"cancel_ack"}],"horizon":2},
+  "option_chain_checks": {"spot":100,"years":1,"rate":0,"quotes":[{"strike":90,"call":12,"put":2},{"strike":100,"call":6,"put":6},{"strike":120,"call":1,"put":21}]},
+  "loss_table": {"rows":[{"asset":"A","decision":0,"horizon":1,"target_end":1,"available_at":1,"prediction":1,"reference":2,"actual":0},{"asset":"A","decision":1,"horizon":1,"target_end":2,"available_at":2,"prediction":1,"reference":2,"actual":1},{"asset":"A","decision":2,"horizon":1,"target_end":3,"available_at":3,"prediction":1,"reference":2,"actual":2},{"asset":"A","decision":3,"horizon":1,"target_end":4,"available_at":4,"prediction":1,"reference":2,"actual":3}],"as_of":3,"lags":1}
 }

@@ -1,6 +1,6 @@
 # CLI and MCP reference
 
-[한국어](tools.ko.md) · [Setup](../README.md) · [All 73 argument objects](../examples/calls.json) · [Implementation](../apthq/tools.py)
+[한국어](tools.ko.md) · [Setup](../README.md) · [All 85 argument objects](../examples/calls.json) · [Implementation](../apthq/tools.py)
 
 ## Try one request
 
@@ -17,7 +17,7 @@ python3 -m apthq call experiment @examples/experiment.json --csv examples/market
 
 ## Price data
 
-Use an ascending sequence of finite positive closes or a time × asset matrix. Inline arrays work without CSV. Supply one UTF-8 CSV with unique numeric column names, for example `time,close,peer` followed by `0,100,102`. The optional first `time`, `date` or `timestamp` column must increase strictly as numbers or lexicographically ordered strings. Use fixed-width ISO dates in one timezone. With no time column the supplied order is authoritative. Align and check spacing yourself. Invalid rows fail the whole load.
+Use an ascending sequence of finite positive closes or a time × asset matrix. Inline arrays work without CSV. Supply one UTF-8 CSV with unique numeric column names, for example `time,close,peer` followed by `0,100,102`. The optional first `time`, `date` or `timestamp` column must increase strictly using [exact clock keys](data-contract.en.md). Use fixed-width ISO dates in one timezone. With no time column the supplied order is authoritative. Align and check spacing yourself. Invalid rows fail the whole load.
 
 `"prices":"@close"` selects a preloaded column. `"prices":"@peer,close"` builds a matrix in the selected order. No tool opens paths from a request. Load only the columns you want to make available to the MCP client. Restart the server to load changes. Prices are preloaded at startup for convenience. Avoid inspecting reserved holdout observations during selection.
 
@@ -77,6 +77,14 @@ The first column can also be `Gmt time` or `datetime`. For day-first dates add `
 | [`iv_diagnostics`](calculators.en.md) | Vega, price residual and bracket width |
 | [`greek_check`](derivatives.en.md) · [`crr_price`](derivatives.en.md) · [`asian_option`](derivatives.en.md) | Finite differences, American exercise and path-dependent pricing |
 | [`probability_validation`](probability.en.md) | Freeze calibration and measure later outcomes by regime and sizing policy |
+| [`test_budget`](multiple.en.md) | Pair family size, Holm cutoff and minimum simulation budget |
+| [`cusum`](pairs.en.md) · [`pair_alarm`](pairs.en.md) | Monitor standardized innovations or a frozen pair hedge. The alarm leaves orders unchanged |
+| [`inventory_policy`](decision.en.md) | Best initial action and full finite-horizon inventory table |
+| [`implementation_shortfall`](costs.en.md) · [`cumulative_impact`](costs.en.md) | Parent orders, opportunity cost and split-invariant impact within one liquidity bucket |
+| [`book_forecast`](making.en.md) · [`competing_events`](making.en.md) | Conditional mid changes and censored first-event incidence |
+| [`option_chain_checks`](derivatives.en.md) | Check a single European call expiry and optional put parity |
+| [`cvar_check`](portfolio.en.md) | Fractional historical tails versus the fixed-portfolio CVaR objective |
+| [`loss_table`](forecast-comparison.en.md) · [`sum_sharpe`](forecast-comparison.en.md) | Matched forecast losses with HAC and serial covariance of arithmetic sums |
 
 For dated observations and a mean IC interval, pass ordered string `dates`, `details=true` and `hac_lags` to `factor_report`. Detailed output allows 2,048 time rows × horizon choices in total. `volatility_test` also reports QLIKE and standardized residual diagnostics. Choose the `passive_replay` clock in the [queue guide](making.en.md). For incremental events and restoration use Python [OrderLedger](ledger.en.md).
 
@@ -91,3 +99,17 @@ See [signals](signals.en.md), [research](research.en.md), [portfolio](portfolio.
 The JSON interface bounds vectors at 50,000 observations, matrices and CSV files at 32 assets and 200,000 cells, depth snapshots at 2,048, passive events at 10,000 and ledger events at 1,024, grids at 64 candidates and walk-forward at 32 folds. Keep rows × folds × candidates ≤ 1,000,000 and explicit bootstrap draws × rows ≤ 10,000,000. Prefer smaller grids and the direct library for heavy local work. Stdio frames are single-line UTF-8 JSON-RPC up to 2 MiB per incoming line. The server processes calls serially. Its tools-only [MCP implementation](https://modelcontextprotocol.io/specification/2025-11-25/server/tools) negotiates revisions 2024-11-05, 2025-03-26, 2025-06-18 and 2025-11-25. Recent clients get both structured objects and JSON text.
 
 `python3 -m unittest discover -s tests` exercises the CLI, independent bundles, every sample call, protocol errors, causality and math. To check interoperability with the MCP Python SDK, install the test dependencies in a separate Python 3.11 environment and run `python3 tests/sdk_smoke.py`. Tested with `mcp==1.30.0` and `jsonschema==4.26.0`. Those are optional test dependencies. The server starts under `-I -S` without those packages.
+
+## Scope and limits
+
+`python3 -m apthq mcp --group execution` lists and accepts only that group and `catalog`. Preview with `list --group NAME`. Choices are `research`, `series`, `portfolio`, `execution`, `probability` and `pricing`. Omit the option for all groups. Tool names are the keys in `examples/calls.json`. Use `--rows 121` to preload just the first 121 data rows. Select `eligibility="common_ready"` for joint comparisons. `experiment` and `audit` distinguish both reference clocks.
+
+|Task|JSON bound|Direct Python and bundles|
+|---|---|---|
+|Orders and fills|512 forecast quotes, 4,096 competing events, slices or fills each, 256 strikes|Bundle the calculation functions. Python accepts 10,000 quotes or first events.|
+|Evaluation|256 loss rows, 512 input rows for detailed ARIMA, 19–1,999 pair simulations and 2M row-draw products|50,000 loss rows in Python. Check the simulation budget first.|
+|Decisions and allocation|4,096 inventory state-times, 20 assets and 10 allocation rules|Generic `finite_horizon` and `hrp_sensitivity` are Python only.|
+|Large diagnostics|`training_sensitivity`, `spa`, `mcs` and `paired_sharpe` stay off MCP|Run these and the alarm experiments locally in Python.|
+|Files and trial logs|No request-supplied file paths in MCP|CSV, history and registry excluded from bundles.|
+
+Import the calculation directly from its defining module. The bundler includes each implementation once and assigns aliases at their original import sites. [Tests](../tests/test_boundaries.py) exercise multiline comments and intervening assignments. Dynamic, nested and wildcard library imports remain unsupported.

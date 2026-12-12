@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 from . import __version__
-from .tools import call, descriptors, read_dataset
+from .tools import GROUPS, call, descriptors, read_dataset
 
 
 def main(argv=None):
@@ -27,6 +27,8 @@ def main(argv=None):
     log = sub.add_parser("history", help="verify and summarize a local experiment log")
     log.add_argument("path")
     server = sub.add_parser("mcp", help="start sequential stdio server")
+    for item in (listing, server):
+        item.add_argument("--group", choices=sorted(GROUPS))
     for item in (run, server):
         item.add_argument(
             "--time-format", help="datetime.strptime format for the first CSV column"
@@ -48,7 +50,7 @@ def main(argv=None):
 
             out = history(args.path)
         elif args.command == "list":
-            entries = {d["name"]: d for d in descriptors()}
+            entries = {d["name"]: d for d in descriptors(args.group)}
             if args.name is None:
                 out = {k: d["description"] for k, d in entries.items()}
             elif args.name in entries:
@@ -85,7 +87,7 @@ def main(argv=None):
             if args.command == "mcp":
                 from .server import serve
 
-                return serve(columns)
+                return serve(columns, args.group)
             raw = args.arguments
             if raw == "-":
                 raw = sys.stdin.read()

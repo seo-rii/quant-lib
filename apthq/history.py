@@ -275,7 +275,11 @@ def logged_call(path, name, args, columns=None, manifest=None, timestamps=None):
     if "candidates" in record["effective"]:
         config.setdefault("candidates", DEFAULT_CANDIDATES)
     record.update(
-        status="ok", config=config, result=result, opened=bool(meta.get("holdout_id"))
+        status="ok",
+        config=config,
+        result=result,
+        opened=bool(meta.get("holdout_id"))
+        and not (name == "audit" and result.get("holdout") is None),
     )
     _append(path, record)
     return result
