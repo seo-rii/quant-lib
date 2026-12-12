@@ -17,3 +17,52 @@ assert abs(r["edge_per_attempt"] + 3) < 1e-10
 `game_edge(values, prior, fill_probabilities, price, side="buy", fee=0, samples=5000, seed=42)`는 한 단위 주문을 가정합니다. 수수료는 체결당 절대 금액입니다. 예제에서 사전 공정가치는 100, 체결 확률은 0.5, 체결 조건부 가치는 92입니다. 98에 사면 기대손실은 체결당 6, 시도당 3입니다. 정확한 값과 `simulation`, 추정 표준오차를 대조하세요. 드물게 체결될 경우 표본분산이 0이어도 위험이 클 수 있습니다. 두 방법 모두 입력한 상태 확률에 의존합니다. 로컬 Quant 교재 14장 3~5절과 7절을 참고했습니다.
 
 [베타이항 분포 수식](https://docs.scipy.org/doc/scipy/tutorial/stats/discrete_betabinom.html)
+
+## 결과가 늦게 확정되는 확률 예측 검증
+
+[`probability_validation`](../apthq/probability.py)에는 결과를 알기 전에 만든 확률을 시간순으로 넣습니다. 학습 구간에서 이용 가능한 정보로 모델을 훈련하고 고정하세요. 이 Python 함수는 학습 구간에서 기초 발생률을 추정하고 별도 구간에서 확률을 보정한 뒤 마지막 평가 구간의 성과만 측정합니다. 외부에서 만든 예측에 미래 정보가 들어갔는지는 함수가 판별할 수 없습니다. [확률 보정 안내](https://scikit-learn.org/stable/modules/calibration.html)와 [회귀 테스트](../tests/test_calibration.py)를 참고하세요.
+
+```python
+from apthq.probability import probability_validation
+
+p = [0.1, 0.9, 0.2, 0.3, 0.5, 1.0, 0.8, 0.9]
+y = [0, 1, 0, 0, 1, 1, 1, 0]
+params = dict(
+    train=2, calibrate=4, bins=2, available_at=[1, 2, 3, 4, 5, 6, 7, 12],
+    regimes=["history"] * 6 + ["quiet", "busy"], threshold=0.6,
+    cost_bps=100, min_count=10,
+)
+early = probability_validation(p, y, as_of=8, **params)
+late = probability_validation(p, y, as_of=12, **params)
+assert early["test"]["pending"] == 1 and late["test"]["pending"] == 0
+assert early["calibration"] == late["calibration"]
+assert late["test"]["calibrated"]["brier"] == 0.3125
+assert late["test"]["sizing"]["guarded"]["trades"] == 0
+print(late["regimes"]["busy"]["raw"]["bins"])
+```
+
+학습 결과 두 건으로 추정한 기초 발생률은 0.5입니다. 보정 구간에서 상위 확률 구간의 두 건은 모두 성공했고 평활화한 추정 확률은 0.75입니다. 경계 시점 8에서는 평가 구간의 결과 한 건만 확인할 수 있습니다. 시점 12에서는 성공과 실패가 한 건씩입니다. 원래 예측의 브라이어 점수는 0.425, 보정 후 점수는 0.3125입니다. 두 건만으로 일반적인 개선 효과를 판단하기는 어렵습니다.
+
+### 시점과 불확실성
+
+- `train`과 `calibrate`는 의사결정 횟수입니다. 각 구간은 [0, train), [train, train + calibrate), [train + calibrate, min(as_of, N))입니다. 시점 t의 결과는 정수 0 또는 1이며 `available_at[t]`부터 이용할 수 있습니다. 기본값은 t + 1입니다. 결과나 공개 시점이 `None`이면 미확정으로 처리합니다. `as_of`의 기본값은 N이고 마지막 예측 이후에 결과가 나오면 N보다 크게 지정할 수 있습니다. 학습과 보정은 각 구간의 종료 시점에 고정하므로 뒤늦게 확정된 결과를 소급 반영하지 않습니다. 각 구간의 `count`와 `pending`을 함께 보세요.
+- 같은 너비로 확률 구간을 나누고 왼쪽 경계를 포함합니다. 확률 1은 마지막 구간에 넣습니다. 학습 기초 발생률 r은 (성공 수 + 1)/(확정 건수 + 2)입니다. 보정용 `mapping`에는 (해당 구간 성공 수 + 2r)/(해당 구간 확정 건수 + 2)를 저장하며 빈 구간은 r을 씁니다. 평가 전에 변환표, 구간 수, 진입 기준과 거래 규모 설정을 고정하세요. 평가 결과를 보고 바꾸면 별도 최종 평가 데이터가 필요합니다.
+- `test.raw`와 `test.calibrated`에서 브라이어 점수, 자연로그 손실, 기대 보정 오차와 관측값이 있는 확률 구간별 실제 빈도·평균 예측을 비교합니다. 로그 손실을 계산할 때만 확률을 [10⁻¹⁵, 1−10⁻¹⁵]로 제한합니다. `regimes`는 같은 보정표를 유지한 채 평가 사례를 입력한 시장 국면별로 나눕니다. 의사결정 당시에 알 수 있는 정보로 국면을 정하세요. 확정된 결과가 없으면 점수는 `None`입니다.
+- `frequency_interval95`는 [윌슨 신뢰구간](https://www.itl.nist.gov/div898/handbook/prc/section2/prc241.htm)입니다. `*_iid_se`는 표본 표준편차를 √확정 건수로 나눈 값이며 두 건 미만이면 계산하지 않습니다. 각 통계는 보정표가 고정되어 있고 관측값이 서로 독립이라고 가정합니다. 자기상관, 예측 기간의 중첩, 결과에 따른 지연 차이, 발생률 변화가 있으면 해석에 주의하세요. 국면별 미확정 비율을 확인하고 기간이 겹치지 않는 의사결정이나 연속 시간 블록으로도 비교하세요.
+
+### 같은 비용으로 거래 규모 축소 효과 비교
+
+한 단위를 걸면 성공 시 `payoff`만큼 벌고 실패 시 한 단위를 잃습니다. 어느 경우든 거래액 한 단위당 c = `cost_bps`/10,000의 비용이 듭니다. 켈리 비중 f = p/(1+c) − (1−p)/(payoff−c)를 0과 `cap` 사이로 제한하고 확률이 `threshold` 미만이면 쉽니다. [Baker와 McHale의 확률 추정 오차 연구](https://doi.org/10.1287/deca.2013.0271)를 참고하세요. 이 예제는 보수적인 기준을 적용할 때 결과가 얼마나 바뀌는지 보여 줍니다.
+
+| `test.sizing` 키 | 평가 전 고정한 방식 |
+|---|---|
+| `no_trade` | 거래를 쉬며 비용도 0입니다. |
+| `raw_kelly`, `calibrated_kelly` | 원래 확률과 보정한 확률에 각각 f를 적용합니다. |
+| `fractional` | 상한을 적용한 보정 비중에 `fraction`을 곱합니다. |
+| `guarded` | 해당 보정 구간의 확정 건수가 `min_count` 미만이면 쉽니다. 그 외에는 보정 확률과 해당 보정 구간의 윌슨 하한 중 작은 값으로 비중을 정한 뒤 `fraction`을 곱합니다. |
+
+예제에서 비용이 100bp일 때 보정 전략은 두 번에 걸쳐 각각 0.25를 걸고 비용을 차감한 뒤 0.005단위를 잃습니다. 비중을 절반으로 줄이면 손실은 0.0025이고 보수적인 전략은 거래를 쉽니다. `net_pnl`은 매번 같은 단위 예산을 기준으로 합산한 손익입니다. `mean_log_growth`는 거래를 쉰 경우까지 포함한 기회당 평균 로그 성장률입니다. 결과가 확정된 기회만 계산하며 포지션이 겹쳐 자금이 묶이는 상황은 반영하지 않습니다.
+
+기본 설정은 확률 구간 10개, 성공 보상 1, 비용 0, 비중 배율 0.5, 상한 0.25, 최소 확정 건수 10, 진입 기준 0입니다. 행은 3~50,000개, 확률 구간은 1~50개, 국면 이름은 최대 16개까지 받습니다. 학습과 보정에는 각각 확정된 결과가 한 건 이상 필요합니다. 0 ≤ c < payoff ≤ 10⁶, 0 < cap × (1+c) < 1이며 비중 배율과 진입 기준은 [0,1] 범위입니다.
+
+제공된 독서 목록에서 연결되는 항목은 B5 `머신러닝 시스템 설계` 6.2.2·8.2.3절과 B7 `머신러닝 리스크 관리 with 파이썬` 3.1.3절입니다.
