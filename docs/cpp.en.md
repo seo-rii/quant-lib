@@ -1,0 +1,79 @@
+# C++ streaming toolkit
+
+[한국어](cpp.ko.md) · [Header](../cpp/apthq.hpp) · [Example](../cpp/example.cpp) · [Tests](../cpp/test.cpp)
+
+Use one object per instrument and feed observations in chronological order. All functions are local and use only the C++17 standard library. Check the problem's language list, size limit, numeric precision, trading constraints and I/O before adapting the example. See the [APTH environment](https://apth.kr/environment#languages) and [rules](https://apth.kr/rules#workspace). Keep the header's provenance comments and describe how you accessed the code and any material sources you actually used.
+
+## Try it in the repository root
+
+```sh
+mkdir -p build
+g++ -O2 -std=gnu++17 cpp/test.cpp -o build/test
+./build/test
+g++ -O2 -std=gnu++17 cpp/example.cpp -o build/example
+printf '10 11 12 13 12 10\n' | ./build/example
+python3 -m apthq bundle cpp/example.cpp -o build/main.cpp
+g++ -O2 -std=gnu++17 build/main.cpp -o build/main
+printf '10 11 12 13 12 10\n' | ./build/main
+```
+
+The two examples print `0 0 0 1 1 -1`, one target per line. The first three prices establish a channel. At 13 the target switches long, stays long at 12, and flips short at 10. This offline stream reads until EOF. For an interactive problem follow its turn protocol and flush output as required. To bundle a different driver, use the exact line `#include "apthq.hpp"`.
+
+## Build an event loop
+
+The following six prices generate a buy decision on the fourth close. The next book can fill only five units at or below 102. The final event fills the remaining five. Replace the toy snapshots with fresh depth and the simulator's actual fill rules. Compile with `g++ -std=gnu++17 -Icpp` and your file name.
+
+```cpp
+#include "apthq.hpp"
+#include <cassert>
+
+int main() {
+    using namespace apthq;
+    Breakout strategy(3);
+    Ledger account(10000);
+    Performance perf(account.cash());
+    Units pending = 0;
+    for (Real close : {97, 98, 99, 100, 101, 102}) {
+        // Synthetic asks at this bar's open. Decisions use the previous close.
+        const std::vector<Level> asks{{101, 2}, {102, 3}, {103, 50}};
+        if (pending > 0) account.apply(sweep(asks, pending, 102, 10));
+        perf.push(account.equity(close));
+        const Units goal = 10 * std::max(0, strategy.push(close));
+        pending = target_order(account.position(), goal, 10, 10);
+        // This short example only simulates buys. Add bids for reductions.
+    }
+    assert(account.position() == 10 && perf.count() == 6);
+    assert(std::abs(account.equity(102) - 10002.984L) < 1e-9L);
+}
+```
+
+Each fill costs `2 × 101 + 3 × 102 = 508`, plus 0.508 at 10 basis points. The final equity includes the open position at the last close. If the problem requires liquidation, execute against the available bids and include fees.
+
+## Indicator and signal contracts
+
+Use `apthq::` before each name. `Real` is `long double`. Give positive finite prices except where signed observations are explicitly supported. Invalid parameters throw `std::invalid_argument`. Reconstruct state on a new independent simulation.
+
+| Object | Update and interpretation |
+| --- | --- |
+| `Window(n)` | `push(x)` stores up to n signed values. `ready()` means full. Query `size()`, `mean()`, `low()`, `high()`, `sd()` for population or `sd(true)` for sample standard deviation. Empty statistics throw. A single sample has zero deviation. `z(x)` returns (x − mean) / population deviation, or zero for a flat window. Query before pushing to exclude the current value. |
+| `Ema(span)` | `push(x)` accepts signed values. First observation seeds the average, then α = 2 / (span + 1). |
+| `Vwap` | `push(price, volume)` returns an optional cumulative [VWAP](https://ibkrcampus.com/campus/glossary-terms/volume-weighted-average-price-vwap/). Zero volume leaves it unchanged. No value before the first trade. Use `volume()` to check total volume. Reset at session boundaries. |
+| `Momentum(lag)` | `push(p)` compares p to the price lag observations earlier and returns the sign. Earliest signal is on observation lag + 1. Inspired by [time-series momentum](https://www.aqr.com/insights/datasets/time-series-momentum-original-paper-data). |
+| `Trend(fast, slow, band_bps=0)` | `push(p)` compares two EMAs after slow observations. Returns zero within a band of ±band_bps / 10000 around the slow EMA. Require fast < slow. |
+| `Breakout(n)` | `push(p)` compares against the preceding n closes, applying the [Donchian channel](https://chartschool.stockcharts.com/table-of-contents/technical-indicators-and-overlays/technical-overlays/price-channels) timing convention to closes. A strict new high sets +1, a strict new low sets −1. All other prices retain the prior target. |
+| `Reversion(n, entry=2, exit=0.5)` | `push(x)` accepts a signed spread or price. Uses the preceding n observations (n ≥ 2), inspired by [standard deviation bands](https://chartschool.stockcharts.com/table-of-contents/technical-indicators-and-overlays/technical-overlays/bollinger-bands). Short when z ≥ entry, long when z ≤ −entry. Close short at z ≤ exit or long at z ≥ −exit. Opposite entries take priority. Require 0 ≤ exit < entry. |
+| `VolTarget(n, target, cap=1)` | `push(p, signal)` uses the latest n simple returns (n ≥ 2) including the current return. Multiply a signal in [−1, 1] by min(cap, target / sample deviation). Supply target as decimal volatility **per bar**. Returns zero with too little data or zero dispersion. [Moreira and Muir](https://www.nber.org/papers/w22208) motivate risk timing. This implementation uses inverse standard deviation. |
+
+Directional targets are −1, 0 or +1, with zero during warm-up. To blend several, push every observation to each strategy, average their outputs, then scale once with `VolTarget`. For example, `risk.push(p, (trend.push(p) + breakout.push(p)) / 2.0L)`. Ensure each object is advanced exactly once per time step. The C++ defaults and signal definitions stand on their own. Verify warm-up, scaling and exit behavior when translating a Python experiment.
+
+`Window` uses two stacks with aggregated moments and extrema. Updates cost amortized O(1), with an occasional O(n) stack transfer. Queries cost O(1). Rolling strategies and momentum use O(n) storage. EMA, trend, VWAP, ledger and performance use O(1) storage. For many instruments, check window sizes against the memory limit.
+
+## Market depth and risk
+
+- `Units` is a signed 64-bit integer. A `Level{ticks, size}` has strictly positive fields. Convert prices to tick integers first. Use consistent tick × unit balances and handle contract multipliers yourself. `Real` uses floating-point arithmetic. Apply any exact integer rounding rules separately.
+- `Quote q({99,30},{101,10})` requires bid below ask. `bid()` and `ask()` expose the two levels. Here `spread() = 2`, `mid() = 100`, and [queue imbalance](https://arxiv.org/abs/1512.03492) `imbalance() = (30−10)/(30+10) = 0.5`. `weighted_mid() = mid + spread × imbalance / 2 = 100.5` is a top-of-book estimate.
+- `order_flow(prev, now)` gives a single [order flow imbalance](https://arxiv.org/abs/1011.6402) contribution. At unchanged prices it is the change in bid depth minus the change in ask depth. A better bid adds new size and a worse bid subtracts old size. The ask has the opposite sign. Sum over consecutive events. Sparse snapshots may miss events.
+- `target_order(current, desired, position_cap, order_cap, lot=1)` clamps the desired position to ±position_cap, then bounds the order size by order_cap and rounds toward zero by lot. Returns a signed quantity. Current position must be within the cap. Account for outstanding orders, cash and short restrictions separately.
+- `sweep(levels, quantity, limit=std::nullopt, fee_bps=0)` simulates one immediate-or-cancel order. Use increasing asks for buys (+), decreasing bids for sells (−), unique prices, and an inclusive limit. Scans all levels for validation in O(depth) for nonzero orders. The most negative 64-bit quantity is rejected. The book stays unchanged. Do not reuse depleted depth. Queue priority, cancellations, impact, latency and fee rounding require problem-specific modeling.
+- `Fill` records signed `quantity`, absolute `notional` and `fee`. `vwap()` returns zero for an empty fill. `cash_change()` includes fees. `Ledger(cash, position=0)` exposes `apply(fill)`, `position()`, `cash()` and `equity(mark)` for a single instrument with unrestricted funding.
+- `Performance(initial)` takes positive initial equity. At each regular interval, `push(equity)` requires positive equity and returns the simple return. Track `count()`, `total_return()`, positive fractional `drawdown()` and `max_drawdown()`, and per-period sample `volatility()`. Handle insolvency in the caller. `sharpe(periods=1, rf_per_period=0)` returns an optional [Sharpe ratio](https://web.stanford.edu/~wfsharpe/art/sr/sr.htm), empty at zero volatility. The formula is (mean return − fixed benchmark per period) × √periods / sample deviation. Annualization assumes suitably uncorrelated returns and a known number of equal periods per year. With an unknown time scale leave periods at 1.

@@ -1,0 +1,58 @@
+# CLI and MCP reference
+
+[한국어](tools.ko.md) · [Setup](contest.en.md) · [All 23 argument objects](../examples/calls.json) · [Implementation](../apthq/tools.py)
+
+## Try one request
+
+```sh
+python3 -m apthq list
+python3 -m apthq list backtest
+python3 -m apthq call catalog --csv examples/market.csv
+python3 -m apthq call signals '{"prices":[10,11,12,13,12,10],"candidate":{"name":"breakout","window":3}}'
+python3 -m apthq call portfolio_replay '{"prices":"@close,peer","method":"rotate","params":{"window":12}}' --csv examples/market.csv
+python3 -m apthq call experiment @examples/experiment.json --csv examples/market.csv
+```
+
+`list NAME` prints the actual JSON schema with required keys, types and defaults. `call NAME` takes an inline JSON object, `-` for stdin or `@path.json` for a CLI-only request file. Omit the object for `catalog`. In an MCP client use the same name and send the object as arguments. From Python call `apthq.tools.call(name, arguments, columns)` or import the calculation directly. CLI errors exit with code 2. MCP tool errors return `isError` and a short diagnostic.
+
+## Price data
+
+Use an ascending sequence of finite positive closes or a time × asset matrix. Inline arrays work without CSV. Supply one UTF-8 CSV with unique numeric column names, for example `time,close,peer` followed by `0,100,102`. The optional first `time`, `date` or `timestamp` column must increase strictly as numbers or lexicographically ordered strings. Use fixed-width ISO dates in one timezone. With no time column the supplied order is authoritative. Align and check spacing yourself. Invalid rows fail the whole load.
+
+`"prices":"@close"` selects a preloaded column. `"prices":"@peer,close"` builds a matrix in the selected order. No tool opens paths from a request. Only load columns the official client may use. Restart the server to load changes. Prices are preloaded at startup for convenience. Avoid inspecting reserved holdout observations during selection.
+
+## Tool map
+
+| Tool | Inputs and returned values |
+|---|---|
+| `catalog` | Strategy parameters, six default candidates and column lengths |
+| `diagnostics` | Prices to path efficiency, lag-one autocorrelation, unchanged bars and risk metrics |
+| `snapshot` | Prices and window ≥ 2 to latest moving averages, RSI, volatility, z-score, regression, bands and previous channel |
+| `signals` | Prices, candidate and tail 1–500 to signed targets |
+| `backtest` | Prices, exactly one candidate or targets, optional options and tail 0–500. Returns stats and optional path suffix |
+| `compare` | Candidate list to descending in-sample scores |
+| `walk_forward` | Train, test, optional gap and candidates to choices, fold boundaries and aggregate net stats |
+| `stress` | One candidate to four fee and delay cases |
+| `experiment` | Walk-forward plus constant exposure reference, diagnostics, last-fold stress and seeded resampling |
+| `performance` | Simple decimal changes, periods and per-bar risk_free to performance and tail metrics |
+| `bootstrap` | Changes, block, samples and seed to return and drawdown quantiles |
+| `allocation` | Entire price matrix to next weights, volatility and fractional risk contributions |
+| `portfolio_replay` | Matrix, method rotate/pair/custom and params or target matrix to net stats and latest target |
+| `book` | Bid and ask levels and optional previous best quote to spread, imbalance, weighted mid and OFI |
+| `sweep` | One side, signed quantity, optional limit and fee to fills, signed residual, VWAP and cash change |
+| `book_replay` | Fresh snapshots, inventory targets, starting cash and unit limit to marked outcome and last ten order attempts |
+| `maker_quote` | Inventory and model parameters to reservation price and rounded bid/ask |
+| `target_order` | Account, target weight, quotes, caps and lot to signed order |
+| `schedule` | Signed integer quantity and forecast volumes to integer slices |
+| `black_scholes` | Spot, strike, years, rate, vol and optional kind and dividend to European price and Greeks |
+| `implied_vol` | Option price in place of vol to inferred annual volatility |
+| `position_size` | Stop risk to units, loss at stop and notional |
+| `kelly` | Win probability and payoff to raw fraction and clipped weight |
+
+See [signals](signals.en.md), [research](research.en.md), [portfolio](portfolio.en.md) and [calculators](calculators.en.md) for definitions. Strategy parameters go beside `name`, as in `{"name":"momentum","window":8}`. Replay controls go inside `options`. No tool takes code, commands, URLs or arbitrary file names for execution.
+
+## Limits and validation
+
+The JSON interface bounds vectors at 50,000 observations, matrices and CSV files at 32 assets and 200,000 cells, depth and event arrays at 2,048 entries each, grids at 64 candidates and walk-forward at 32 folds. Keep rows × folds × candidates ≤ 1,000,000 and explicit bootstrap draws × rows ≤ 10,000,000. Prefer smaller grids and the direct library for heavy local work. Stdio frames are single-line UTF-8 JSON-RPC up to 2 MiB per incoming line. The server processes calls serially. Its tools-only [MCP implementation](https://modelcontextprotocol.io/specification/2025-11-25/server/tools) negotiates revisions 2024-11-05, 2025-03-26, 2025-06-18 and 2025-11-25. Recent clients get both structured objects and JSON text.
+
+`python3 -m unittest discover -s tests` exercises the CLI, independent bundles, every sample call, protocol errors, causality and math. For a separate interoperability check **before** the contest, in a disposable Python 3.11 environment with the official client installed, run `python3 tests/sdk_smoke.py`. Tested with `mcp==1.30.0` and `jsonschema==4.26.0`. Those are optional test dependencies. The server starts under `-I -S` without those packages.
