@@ -179,6 +179,61 @@ def _pv_sizing(stakes, labels, payoff, cost):
     }
 
 
+def _pv_reserve(stakes, start, labels, dates, as_of, payoff, cost, mode):
+    """Fixed original-bankroll requests. Free settled capital before the next order."""
+    cash, reserved, peak, committed = 1.0, 0.0, 0.0, 0.0
+    opened = settled = scaled = rejected = 0
+    due = {}
+
+    def settle(t):
+        nonlocal cash, reserved, settled
+        releases = due.pop(t, [])
+        if releases:
+            cash += math.fsum(payout for _, payout in releases)
+            reserved -= math.fsum(hold for hold, _ in releases)
+            settled += len(releases)
+            if opened == settled:
+                reserved = 0.0
+
+    for t, request in enumerate(stakes, start):
+        settle(t)
+        if not request:
+            continue
+        needed = request * (1 + cost)
+        if needed > cash:
+            if mode == "reject" or cash <= 0:
+                rejected += 1
+                continue
+            scaled += 1
+            needed = cash
+        size = needed / (1 + cost)
+        cash -= needed
+        reserved += needed
+        committed += size
+        opened += 1
+        peak = max(peak, reserved)
+        # Unresolved positions keep their full loss reserve through the cutoff.
+        if dates[t] is not None and dates[t] <= as_of and labels[t] is not None:
+            payout = size * (1 + payoff) if labels[t] else 0.0
+            due.setdefault(dates[t], []).append((needed, payout))
+    # The final cutoff can be later than the last forecast time.
+    for t in sorted(due):
+        settle(t)
+    return {
+        "free_cash": cash,
+        "reserved": reserved,
+        "equity": cash + reserved,
+        "realized_pnl": cash + reserved - 1,
+        "peak_reserved": peak,
+        "trades": opened,
+        "open": opened - settled,
+        "settled": settled,
+        "scaled": scaled,
+        "rejected": rejected,
+        "stake_total": committed,
+    }
+
+
 def probability_validation(
     probabilities,
     outcomes,
@@ -194,6 +249,7 @@ def probability_validation(
     cap=0.25,
     min_count=10,
     threshold=0.0,
+    reservation="scale",
 ):
     """Freeze a historical histogram calibrator and compare test-only Kelly policies.
 
@@ -235,6 +291,8 @@ def probability_validation(
         or len(set(regimes)) > 16
     ):
         raise ValueError("supply up to 16 distinct regime names of 1..64 characters")
+    if reservation not in ("scale", "reject"):
+        raise ValueError("reservation must be scale or reject")
     _numbers([payoff, cost_bps, fraction, cap, threshold])
     cost = cost_bps / 10000
     if not (
@@ -301,9 +359,8 @@ def probability_validation(
         # A win pays payoff minus costs. A loss consumes the stake plus costs.
         return min(cap, max(0.0, prob / (1 + cost) - (1 - prob) / (payoff - cost)))
 
-    def evaluate(indices):
+    def decisions(indices):
         raw = [probs[i] for i in indices]
-        labels = [outcomes[i] for i in indices]
         rows = [mapping[bisect_right(edges, p)] for p in raw]
         adjusted = [r["probability"] for r in rows]
         point = [stake(p) for p in adjusted]
@@ -314,6 +371,11 @@ def probability_validation(
             "fractional": [fraction * x for x in point],
             "guarded": [fraction * stake(r["guarded_probability"]) for r in rows],
         }
+        return raw, adjusted, policies
+
+    def evaluate(indices):
+        raw, adjusted, policies = decisions(indices)
+        labels = [outcomes[i] for i in indices]
         return {
             "raw": _pv_score(raw, labels, bins),
             "calibrated": _pv_score(adjusted, labels, bins),
@@ -323,6 +385,14 @@ def probability_validation(
             },
         }
 
+    # The ledger includes every decision, even if no label is available yet.
+    policies = decisions(range(split, test_info["end"]))[2]
+    capital = {
+        name: _pv_reserve(
+            stakes, split, outcomes, available_at, as_of, payoff, cost, reservation
+        )
+        for name, stakes in policies.items()
+    }
     groups, observed = {}, {}
     if regimes is not None:
         for name in regimes[split : test_info["end"]]:
@@ -333,7 +403,7 @@ def probability_validation(
     return {
         "train": train_info,
         "calibration": cal_info,
-        "test": {**test_info, **evaluate(test)},
+        "test": {**test_info, **evaluate(test), "capital": capital},
         "regimes": {
             name: {
                 "count": len(indices),
@@ -345,6 +415,7 @@ def probability_validation(
         "frozen": {
             "bins": bins,
             "threshold": threshold,
+            "reservation": reservation,
             "min_count": min_count,
             "cap": cap,
             "fraction": fraction,

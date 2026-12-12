@@ -143,7 +143,7 @@ For fold k, fit on `train` returns starting at price index k × `test`. The deci
 
 Read `methods[name].stats` for actual turnover, costs, drawdown and net performance. Each method's `folds` records target weights, net returns, turnover and predicted minus realized risk. Compare their `risk_rmse` and `risk_mae` on the per-interval scale. Realized risk is the sample standard deviation of gross returns on the weights actually held. `mean_concentration` averages Σw² of fold targets. `mean_weight_change` averages L1 target shifts across consecutive folds. Keep a separate final holdout if these comparisons guide method selection.
 
-Allow 1–20 assets, up to 200,000 entries per input matrix, up to 20 views and 1–8 distinct methods. Training and testing each require at least two returns. Use 1–64 complete folds, with folds × train × N² ≤ 30 million. Total simulated asset intervals are capped at two million, including a conservative allowance for prefix replays when computing turnover penalties. These comparisons also draw on the local study notes `kaist/lect/docs/quant/05_portfolio_construction.md` about estimator risk and out-of-sample evaluation.
+Allow 1–20 assets, up to 200,000 entries per input matrix, up to 20 views and 1–10 distinct methods. Training and testing each require at least two returns. Use 1–64 complete folds, with folds × train × N² ≤ 30 million. Total simulated asset intervals are capped at two million, including a conservative allowance for prefix replays when computing turnover penalties. These comparisons also draw on the local study notes `kaist/lect/docs/quant/05_portfolio_construction.md` about estimator risk and out-of-sample evaluation.
 
 ## Generate a target path
 
@@ -168,3 +168,78 @@ These independent implementations draw on the following online sources.
 - [Griveau-Billion, Richard and Roncalli](https://arxiv.org/abs/1311.4057) develop coordinate descent for risk parity.
 - [Jegadeesh and Titman](https://doi.org/10.1111/j.1540-6261.1993.tb04702.x) study relative momentum. The lookback and holding conventions here are configurable simplifications.
 - [Gatev, Goetzmann and Rouwenhorst](https://www.nber.org/papers/w7032) motivate relative-value trading. Here the caller selects the pair and the signal uses a rolling log ratio.
+
+## Check order sensitivity, forecast costs and tail losses
+
+```python
+from apthq.allocation import allocation_report, compare_allocations, cvar_check, hrp_sensitivity
+from apthq.portfolio import rebalance
+from examples.allocation_lab import synthetic_prices
+
+cov = [[1, 0.8, 0.1], [0.8, 1, 0.2], [0.1, 0.2, 1]]
+check = hrp_sensitivity(cov)
+assert check["midpoint"]["max_l1"] > 0.32
+assert check["tree"]["max_l1"] < 1e-12
+
+prices = synthetic_prices()
+prior_weights = [0.3, 0.2, 0.3, 0.2]
+views = {"p": [[1, -1, 0, 0]], "q": [0.0003]}
+penalties = {"buy_cost_bps": 1, "sell_cost_bps": 2, "impact_bps": [1, 2, 3, 4]}
+fit = allocation_report(
+    prices[:81],
+    "bl_cost_aware",
+    current=prior_weights,
+    risk_aversion=10,
+    views=views,
+    optimizer_costs=penalties,
+)
+assert fit["converged"]
+partial = rebalance(prior_weights, fit["weights"], turnover_limit=fit["turnover"] / 2)
+print(partial)
+run = compare_allocations(
+    prices,
+    80,
+    20,
+    methods=["equal", "hrp", "hrp_tree", "black_litterman", "bl_cost_aware"],
+    views=views,
+    optimizer_costs=penalties,
+    risk_aversion=10,
+    options={
+        "lag": 1,
+        "buy_fee_bps": 1,
+        "sell_fee_bps": 2,
+        "impact_bps_at_adv": [1, 2, 3, 4],
+        "adv": 1.0,
+    },
+)
+for name, report in run["methods"].items():
+    print(name, report["stats"]["turnover"], report["stats"]["total_return"])
+tail = cvar_check([-0.30, -0.20, -0.20, -0.10] + [0.01] * 76)
+assert tail["tail_mass"] == 4 and abs(tail["minimum"] - 0.2) < 1e-12
+```
+
+### Restore asset names after permuting inputs
+
+`hrp(cov, split="midpoint")` keeps the original convention. Even without ties, reversing the orientation of a subtree changes which assets lie on either side of a midpoint cut. `split="tree"` recurses on actual children. Use `hrp_tree` in portfolio comparisons. This alternative still depends on tie resolution when multiple merges have equal distance.
+
+For the example, midpoint splitting in ABC order gives (0.375, 0.3125, 0.3125). In CAB order, restoring ABC labels gives (0.2632, 0.2632, 0.4737). [The regression tests](../tests/test_policies.py) check the following results.
+
+| Method | Largest L1 shift from original | Predicted risk range | Turnover range from equal weights |
+|---|---:|---:|---:|
+| Midpoint | 0.3224 | 0.7406–0.7655 | 0.0430–0.2807 |
+| Tree children | 0 | 0.7406 | 0.2807 |
+| Equal weights | 0 | 0.7601 | 0 |
+
+`hrp_sensitivity(cov, current=None, permutations=None)` reorders rows and columns together and restores labels before measuring L1 shifts. Risk is √(wᵀΣw) on the original covariance, and turnover is Σ|w−current|. The default current portfolio is equal weights. The test covers every order through six assets and cyclic rotations plus reversal for larger panels. Supply up to 720 permutations of zero-based indices to override the sample. The original order is always included. Distinct orders × N³ must be at most one million.
+
+### Combine views and trading frictions
+
+`bl_cost_aware` uses the Black–Litterman posterior as μ in the cost-aware optimization. `current` means the marked weights immediately before trading. With a delay, the planner can only observe holdings at decision time. The replay uses the actual drifted holdings at execution. No views retain the prior. Zero penalties recover the plain posterior allocation. Larger penalties can leave feasible current positions unchanged.
+
+For d = w − current, minimize γwᵀΣw/2 − μᵀw + Σ[bᵢ max(dᵢ,0) + sᵢ max(−dᵢ,0) + kᵢ |dᵢ|^1.5]. Set `buy_cost_bps`, `sell_cost_bps` and `impact_bps` directly on `optimize_portfolio` or inside `optimizer_costs` on report and comparison calls. Each accepts a nonnegative scalar or per-asset vector, divided by 10,000. Missing side rates use `cost_bps`. Impact defaults to zero. The solver uses one-sided derivatives and bisects the monotone directional derivative for nonlinear costs. A [two-asset grid check](../tests/test_policies.py) independently evaluates the objective.
+
+The impact coefficient is per unit portfolio weight. To match [replay's square-root stress](costs.en.md) at a given equity use k in bps = impact_bps_at_adv × √(equity / ADV) in matching capital units. A fixed coefficient is approximate as equity changes. The optimizer's `estimated_cost` decomposes into `linear_cost` and `impact_cost`. Actual replay costs come from `options` and are debited once. The partial adjustment above moves halfway toward the target under a turnover limit. This heuristic assumes fills at a common fraction and does not predict queue execution.
+
+### Check the tail sample
+
+`cvar_check(changes, confidence=0.95, eta=None)` minimizes η + Σ max(loss − η, 0) / (T(1−α)) for losses equal to negative interval returns. A sample α-quantile minimizes this [Rockafellar–Uryasev objective](https://sites.math.washington.edu/~rtr/papers/rtr179-CVaR1.pdf). The result compares the minimum with `tail_risk` including fractional boundary mass. A supplied η evaluates a separate candidate. Each OOS comparison includes `cvar_validation` on net returns. Eighty observations at 95% leave only four observations of tail mass. `short_tail` flags mass below ten as a descriptive warning. This calculation evaluates a fixed return path and cannot establish how accurate a tail estimate will be on new data.

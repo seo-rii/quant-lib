@@ -183,8 +183,32 @@ def min_variance(cov: _PFMatrix, cap: float = 1.0) -> _PFVector:
     return w
 
 
-def _pf_minimum(a, cap, expected, current, gamma, penalty, max_iter, tol):
-    """Pairwise descent for box-constrained mean-variance with L1 trading costs.
+def _pf_impact(d, rate):
+    return 1.5 * rate * math.copysign(math.sqrt(abs(d)), d)
+
+
+def _pf_impact_step(limit, gap, curvature, donor, receiver, out_rate, in_rate):
+    """Find the first zero of the monotone directional derivative before a kink."""
+    old = _pf_impact(donor, out_rate) - _pf_impact(receiver, in_rate)
+
+    def improvement(step):
+        moving = _pf_impact(donor - step, out_rate) - _pf_impact(receiver + step, in_rate)
+        return gap - curvature * step + (moving - old)
+
+    if improvement(limit) >= 0:
+        return limit
+    lower, upper = 0.0, limit
+    for _ in range(56):
+        middle = (lower + upper) / 2
+        if improvement(middle) > 0:
+            lower = middle
+        else:
+            upper = middle
+    return (lower + upper) / 2
+
+
+def _pf_minimum(a, cap, expected, current, gamma, penalty, max_iter, tol, costs=None):
+    """Pairwise descent with asymmetric linear and convex 3/2-power trading costs.
 
     At a holding kink, moving weight out uses the left derivative and moving
     weight in uses the right derivative. Stop each transfer at the next kink.
@@ -193,34 +217,65 @@ def _pf_minimum(a, cap, expected, current, gamma, penalty, max_iter, tol):
     w = [1.0 / n] * n
     if cap == w[0]:
         return w, 0, 0.0, True
-    # From cash the scalar turnover charge is constant on the unit simplex.
-    if not any(current):
-        penalty = 0.0
+    buy, sell, impact = (
+        costs if costs is not None else ([penalty] * n, [penalty] * n, [0.0] * n)
+    )
+    # A common linear buy charge from cash is constant on the unit simplex.
+    if not any(current) and min(buy) == max(buy):
+        buy = sell = [0.0] * n
+    elif (
+        (any(buy) or any(sell) or any(impact))
+        and max(current) <= cap
+        and math.fsum(current) == 1
+    ):
+        w = list(current)
     floor = min(expected)
     scale = (
         _pf_float(
-            max(max(row[i] for i, row in enumerate(a)) * gamma, max(expected) - floor, penalty)
+            max(
+                max(row[i] for i, row in enumerate(a)) * gamma,
+                max(expected) - floor,
+                max(buy),
+                max(sell),
+                max(impact),
+            )
         )
         or 1.0
     )
     a = [[x * gamma / scale for x in row] for row in a]
     mu = [(x - floor) / scale for x in expected]
-    cost = penalty / scale
+    buy = [x / scale for x in buy]
+    sell = [x / scale for x in sell]
+    impact = [x / scale for x in impact]
     for iteration in range(max_iter + 1):
         if iteration % n == 0 or iteration == max_iter:
             marginal = [_pf_dot(row, w) - m for row, m in zip(a, mu)]
-        left = [m + (cost if x > y else -cost) for m, x, y in zip(marginal, w, current)]
-        right = [m + (-cost if x < y else cost) for m, x, y in zip(marginal, w, current)]
+        left, right = [], []
+        for k, base in enumerate(marginal):
+            delta = w[k] - current[k]
+            grad = base + _pf_impact(delta, impact[k]) if impact[k] else base
+            left.append(grad + (buy[k] if delta > 0 else -sell[k]))
+            right.append(grad + (-sell[k] if delta < 0 else buy[k]))
         i = max((k for k in range(n) if w[k] > 0), key=left.__getitem__)
         j = min((k for k in range(n) if w[k] < cap), key=right.__getitem__, default=None)
         gap = 0.0 if j is None else max(0.0, left[i] - right[j])
         if gap <= tol or iteration == max_iter:
             return w, iteration, gap, gap <= tol
-        lo = current[i] if cost and current[i] < w[i] else 0.0
-        hi = min(cap, current[j]) if cost and current[j] > w[j] else cap
+        lo = current[i] if (buy[i] or sell[i]) and current[i] < w[i] else 0.0
+        hi = min(cap, current[j]) if (buy[j] or sell[j]) and current[j] > w[j] else cap
         curvature = a[i][i] + a[j][j] - 2 * a[i][j]
         step = min(w[i] - lo, hi - w[j])
-        if curvature > 0:
+        if impact[i] or impact[j]:
+            step = _pf_impact_step(
+                step,
+                gap,
+                max(0.0, curvature),
+                w[i] - current[i],
+                w[j] - current[j],
+                impact[i],
+                impact[j],
+            )
+        elif curvature > 0:
             step = min(step, gap / curvature)
         # Land exactly at the breakpoint so its next derivative is unambiguous.
         w[i] = lo if step == w[i] - lo else w[i] - step

@@ -6,10 +6,12 @@ https://papers.ssrn.com/sol3/Delivery.cfm?abstractid=2708678 and the
 Black-Litterman update https://quantseminar.de/book/chapter5.html.
 """
 
+import itertools
 import math
 from statistics import stdev
 
 from .backtest import replay
+from .metrics import tail_risk
 from .portfolio import (
     _pf_average,
     _pf_budget,
@@ -197,8 +199,11 @@ def optimize_portfolio(
     cap=1.0,
     max_iter=10000,
     tol=1e-10,
+    buy_cost_bps=None,
+    sell_cost_bps=None,
+    impact_bps=0.0,
 ):
-    """Minimize gamma/2 variance - expected return + linear cost on absolute trades."""
+    """Minimize risk minus reward plus linear costs and convex market impact."""
     a, _ = _al_cov(cov)
     n = len(a)
     mu = [0.0] * n if expected is None else _pf_vector(expected, n)
@@ -208,9 +213,24 @@ def optimize_portfolio(
         raise ValueError("need nonnegative current weights and cap in [1/N, 1]")
     if gamma <= 0 or rate < 0 or not 0 < tol < 1 or _pf_count(max_iter) > 10000:
         raise ValueError("check risk aversion, cost, tolerance or iteration limit")
-    w, iters, gap, ok = _pf_minimum(a, cap, mu, holdings, gamma, rate / 10000, max_iter, tol)
-    turnover = math.fsum(abs(x - y) for x, y in zip(w, holdings))
-    charge = _pf_float(turnover * (rate / 10000))
+
+    def coefficients(x):
+        terms = _pf_vector(x, n) if isinstance(x, (list, tuple)) else [_pf_float(x)] * n
+        if min(terms) < 0:
+            raise ValueError("nonnegative transaction penalties required")
+        return [term / 10000 for term in terms]
+
+    buy = coefficients(rate if buy_cost_bps is None else buy_cost_bps)
+    sell = coefficients(rate if sell_cost_bps is None else sell_cost_bps)
+    impact = coefficients(impact_bps)
+    w, iters, gap, ok = _pf_minimum(
+        a, cap, mu, holdings, gamma, rate / 10000, max_iter, tol, (buy, sell, impact)
+    )
+    deltas = [x - y for x, y in zip(w, holdings)]
+    turnover = math.fsum(map(abs, deltas))
+    linear = math.fsum(abs(d) * (b if d > 0 else s) for d, b, s in zip(deltas, buy, sell))
+    moving = math.fsum((k * abs(d)) * math.sqrt(abs(d)) for d, k in zip(deltas, impact))
+    charge = _pf_float(linear + moving)
     variance = _pf_dot(w, [_pf_dot(row, w) for row in a])
     reward = _pf_dot(mu, w)
     return {
@@ -220,6 +240,9 @@ def optimize_portfolio(
         "variance": max(0.0, variance),
         "turnover": turnover,
         "estimated_cost": charge,
+        "linear_cost": linear,
+        "impact_cost": moving,
+        "current": holdings,
         "risk_aversion": gamma,
         "cost_bps": rate,
     }
@@ -233,8 +256,10 @@ def _al_cluster_variance(a, group):
     return max(0.0, value)
 
 
-def hrp(cov):
-    """Profile-distance single linkage, deterministic ordering and recursive bisection."""
+def hrp(cov, split="midpoint"):
+    """Single linkage with either midpoint bisection or actual tree children."""
+    if split not in ("midpoint", "tree"):
+        raise ValueError("split must be midpoint or tree")
     a, vol = _al_cov(cov, positive=True)
     n = len(a)
     d = [
@@ -246,7 +271,7 @@ def hrp(cov):
     ]
     distance = [[math.dist(x, y) for y in d] for x in d]
     groups = [(i,) for i in range(n)]
-    merges = []
+    merges, children = [], {}
     while len(groups) > 1:
         dist, left, right = min(
             (min(distance[i][j] for i in g for j in h), g, h)
@@ -256,6 +281,7 @@ def hrp(cov):
         groups.remove(left)
         groups.remove(right)
         groups.append(left + right)
+        children[left + right] = (left, right)
         groups.sort()
         merges.append({"left": list(left), "right": list(right), "distance": dist})
     order = groups[0]
@@ -266,7 +292,7 @@ def hrp(cov):
         if len(group) < 2:
             continue
         half = len(group) // 2
-        left, right = group[:half], group[half:]
+        left, right = children[group] if split == "tree" else (group[:half], group[half:])
         x = _al_cluster_variance(a, left)
         y = _al_cluster_variance(a, right)
         scale = max(x, y)
@@ -279,6 +305,7 @@ def hrp(cov):
     return {
         **_al_solution(weights, iterations=len(merges)),
         "order": list(order),
+        "split": split,
         "merges": merges,
         "linkage": "single",
         "distance": "euclidean_correlation_profiles",
@@ -441,13 +468,28 @@ def black_litterman(cov, prior, p=None, q=None, omega=None, tau=0.05):
 
 
 def _al_decide(
-    estimate, method, cap, current, expected, cost_bps, risk_aversion, components, views
+    estimate,
+    method,
+    cap,
+    current,
+    expected,
+    cost_bps,
+    risk_aversion,
+    components,
+    views,
+    optimizer_costs,
 ):
     a, n = estimate["covariance"], estimate["nassets"]
     cap, risk_aversion, cost_bps = map(_pf_float, (cap, risk_aversion, cost_bps))
     if not 1 / n <= cap <= 1 or risk_aversion <= 0 or cost_bps < 0:
         raise ValueError("check cap, risk aversion or cost")
-    if cap != 1 and method not in ("min_variance", "pca", "cost_aware", "black_litterman"):
+    if cap != 1 and method not in (
+        "min_variance",
+        "pca",
+        "cost_aware",
+        "black_litterman",
+        "bl_cost_aware",
+    ):
         raise ValueError("this method does not enforce an individual cap")
     if method == "equal":
         result = _al_solution([1 / n] * n)
@@ -456,11 +498,13 @@ def _al_decide(
     elif method == "risk_parity":
         w, steps, residual, ok = _pf_budget(a, [1.0] * n)
         result = _al_solution(w, iterations=steps, residual=residual, converged=ok)
-    elif method == "hrp":
-        result = hrp(a)
+    elif method in ("hrp", "hrp_tree"):
+        result = hrp(a, split="tree" if method == "hrp_tree" else "midpoint")
     elif method == "cost_aware":
-        result = optimize_portfolio(a, expected, current, risk_aversion, cost_bps, cap)
-    elif method == "black_litterman":
+        result = optimize_portfolio(
+            a, expected, current, risk_aversion, cost_bps, cap, **optimizer_costs
+        )
+    elif method in ("black_litterman", "bl_cost_aware"):
         config = {} if views is None else views
         if not isinstance(config, dict) or set(config) - {"prior", "p", "q", "omega", "tau"}:
             raise ValueError("views must specify only prior, p, q, omega or tau")
@@ -477,7 +521,16 @@ def _al_decide(
             config.get("omega"),
             config.get("tau", 0.05),
         )
-        result = optimize_portfolio(a, blend["posterior"], current, risk_aversion, 0.0, cap)
+        jointly = method == "bl_cost_aware"
+        result = optimize_portfolio(
+            a,
+            blend["posterior"],
+            current,
+            risk_aversion,
+            cost_bps if jointly else 0.0,
+            cap,
+            **(optimizer_costs if jointly else {}),
+        )
         result["views"] = blend
     elif method == "pca":
         model = _al_pca(a, components)
@@ -499,6 +552,18 @@ def _al_decide(
     }
 
 
+def _al_cost_options(options):
+    if options is None:
+        return {}
+    if not isinstance(options, dict) or set(options) - {
+        "buy_cost_bps",
+        "sell_cost_bps",
+        "impact_bps",
+    }:
+        raise ValueError("optimizer_costs requires buy_cost_bps, sell_cost_bps or impact_bps")
+    return dict(options)
+
+
 def allocation_report(
     prices,
     method="risk_parity",
@@ -512,20 +577,35 @@ def allocation_report(
     risk_aversion=1.0,
     components=1,
     views=None,
+    optimizer_costs=None,
 ):
     """One fit on supplied historical prices with estimation and solver diagnostics."""
     data = _al_matrix(prices, 3, positive=True)
     estimate = estimate_covariance(_pf_returns(data), estimator, shrinkage, decay)
-    if views is not None and method != "black_litterman":
-        raise ValueError("views require black_litterman")
-    if expected is not None and method not in ("cost_aware", "black_litterman"):
+    optimizer_costs = _al_cost_options(optimizer_costs)
+    if views is not None and method not in ("black_litterman", "bl_cost_aware"):
+        raise ValueError("views require black_litterman or bl_cost_aware")
+    if expected is not None and method not in (
+        "cost_aware",
+        "black_litterman",
+        "bl_cost_aware",
+    ):
         raise ValueError("expected returns require cost_aware or black_litterman")
-    if current is not None and method not in ("cost_aware", "black_litterman"):
+    if current is not None and method not in ("cost_aware", "black_litterman", "bl_cost_aware"):
         raise ValueError("current weights require cost_aware or black_litterman")
-    if cost_bps != 0 and method != "cost_aware":
-        raise ValueError("cost_bps is the cost_aware penalty")
+    if (cost_bps != 0 or optimizer_costs) and method not in ("cost_aware", "bl_cost_aware"):
+        raise ValueError("optimization penalties require cost_aware or bl_cost_aware")
     result = _al_decide(
-        estimate, method, cap, current, expected, cost_bps, risk_aversion, components, views
+        estimate,
+        method,
+        cap,
+        current,
+        expected,
+        cost_bps,
+        risk_aversion,
+        components,
+        views,
+        optimizer_costs,
     )
     return {**estimate, **result}
 
@@ -566,6 +646,7 @@ def _al_evaluate(market, path, records, test, settings):
     count = len(records)
     return {
         "stats": track["stats"],
+        "cvar_validation": cvar_check(track["returns"]),
         "risk_rmse": math.sqrt(math.fsum(r["risk_error"] ** 2 for r in records) / count),
         "risk_mae": math.fsum(abs(r["risk_error"]) for r in records) / count,
         "mean_concentration": math.fsum(r["concentration"] for r in records) / count,
@@ -602,6 +683,7 @@ def compare_allocations(
     risk_aversion=1.0,
     components=1,
     views=None,
+    optimizer_costs=None,
 ):
     """Compare net results and risk errors with common rolling windows, delay and costs."""
     data = _al_matrix(prices, 3, positive=True)
@@ -610,15 +692,17 @@ def compare_allocations(
     _pf_count(test, 2)
     if (
         not isinstance(methods, (list, tuple))
-        or not 1 <= len(methods) <= 8
+        or not 1 <= len(methods) <= 10
         or any(not isinstance(m, str) for m in methods)
         or len(set(methods)) != len(methods)
     ):
-        raise ValueError("need 1..8 distinct methods")
-    if views is not None and "black_litterman" not in methods:
-        raise ValueError("views require black_litterman")
-    if cost_bps != 0 and "cost_aware" not in methods:
-        raise ValueError("cost_bps requires cost_aware")
+        raise ValueError("need 1..10 distinct methods")
+    optimizer_costs = _al_cost_options(optimizer_costs)
+    if views is not None and not {"black_litterman", "bl_cost_aware"}.intersection(methods):
+        raise ValueError("views require black_litterman or bl_cost_aware")
+    cost_methods = {"cost_aware", "bl_cost_aware"}.intersection(methods)
+    if (cost_bps != 0 or optimizer_costs) and not cost_methods:
+        raise ValueError("optimization penalties require cost_aware or bl_cost_aware")
     allowed = {
         "lag",
         "fee_bps",
@@ -644,7 +728,7 @@ def compare_allocations(
     folds = (len(data) - 1 - start) // test
     if not 1 <= folds <= 64 or folds * train * n * n > 30000000:
         raise ValueError("need 1..64 complete folds and folds * train * N² <= 30 million")
-    passes = len(methods) + ((folds - 1) / 2 if cost_bps else 0)
+    passes = len(methods) + len(cost_methods) * (folds - 1) / 2
     if passes * folds * test * n > 2000000:
         raise ValueError("more than two million asset intervals across replays")
     end = start + folds * test
@@ -670,10 +754,19 @@ def compare_allocations(
         for name in methods:
             path = paths[name]
             current = None
-            if name == "cost_aware" and cost_bps:
+            if name in cost_methods:
                 current = _al_holdings(market, path, first - lag, settings)
             fit = _al_decide(
-                estimate, name, 1.0, current, None, cost_bps, risk_aversion, components, views
+                estimate,
+                name,
+                1.0,
+                current,
+                None,
+                cost_bps,
+                risk_aversion,
+                components,
+                views,
+                optimizer_costs,
             )
             if not fit["converged"] or fit["constraint_violation"] > 1e-10:
                 raise ValueError(f"{name} failed in fold {k}, review estimator and inputs")
@@ -687,6 +780,8 @@ def compare_allocations(
                 "iterations",
                 "residual",
             )
+            if name in cost_methods:
+                keys += ("current", "estimated_cost", "linear_cost", "impact_cost")
             details[name].append({key: fit[key] for key in keys})
     return {
         "folds": boundaries,
@@ -695,6 +790,7 @@ def compare_allocations(
         "lag": lag,
         "estimator": estimator,
         "options": dict(options or {}),
+        "optimizer_costs": optimizer_costs,
         "cost_bps": cost_bps,
         "risk_aversion": risk_aversion,
         "oos_start": start,
@@ -704,4 +800,102 @@ def compare_allocations(
             key: _al_evaluate(market, paths[key], details[key], test, settings)
             for key in methods
         },
+    }
+
+
+def hrp_sensitivity(cov, current=None, permutations=None):
+    """Restore original asset labels after permuting the covariance input."""
+    a, _ = _al_cov(cov, positive=True)
+    n = len(a)
+    equal = [1 / n] * n
+    reference = equal if current is None else _pf_vector(current, n)
+    identity = tuple(range(n))
+    if permutations is None:
+        if n <= 6:
+            permutations = list(itertools.permutations(identity))
+        else:
+            permutations = [identity[i:] + identity[:i] for i in range(n)] + [identity[::-1]]
+    if not isinstance(permutations, (list, tuple)) or not 1 <= len(permutations) <= 720:
+        raise ValueError("provide 1..720 asset permutations")
+    orders = {identity: None}
+    for entry in permutations:
+        if (
+            not isinstance(entry, (list, tuple))
+            or len(entry) != n
+            or any(type(x) is not int for x in entry)
+            or set(entry) != set(identity)
+        ):
+            raise ValueError("each permutation must contain each zero-based asset index once")
+        orders[tuple(entry)] = None
+    if len(orders) * n**3 > 1000000:
+        raise ValueError("too many orderings for this asset count")
+
+    def distance(x, y):
+        return math.fsum(abs(a - b) for a, b in zip(x, y))
+
+    orders = list(orders)
+    results = {"permutations": len(orders)}
+    for method in ("midpoint", "tree", "equal"):
+        portfolios, turnovers, risks = [], [], []
+        for order in orders:
+            restored = equal
+            if method != "equal":
+                moved = [[a[i][j] for j in order] for i in order]
+                weights = hrp(moved, split=method)["weights"]
+                restored = [0.0] * n
+                for idx, x in zip(order, weights):
+                    restored[idx] = x
+            portfolios.append(restored)
+            turnovers.append(distance(restored, reference))
+            variance = _pf_dot(restored, [_pf_dot(row, restored) for row in a])
+            risks.append(math.sqrt(max(0.0, variance)))
+        gaps = [distance(w, portfolios[0]) for w in portfolios]
+        worst = gaps.index(max(gaps))
+        results[method] = {
+            "weights": portfolios[0],
+            "max_l1": gaps[worst],
+            "worst_permutation": list(orders[worst]),
+            "restored_weights": portfolios[worst],
+            "min_turnover": min(turnovers),
+            "max_turnover": max(turnovers),
+            "min_risk": min(risks),
+            "max_risk": max(risks),
+        }
+    return results
+
+
+def cvar_check(changes, confidence=0.95, eta=None):
+    """Check historical CVaR via the convex loss-threshold representation.
+
+    Rockafellar and Uryasev https://sites.math.washington.edu/~rtr/papers/rtr179-CVaR1.pdf
+    """
+    if not isinstance(changes, (list, tuple)) or not 1 <= len(changes) <= 200000:
+        raise ValueError("use 1..200000 interval returns")
+    if not 0 < _pf_float(confidence) < 1:
+        raise ValueError("confidence must lie in (0,1)")
+    data = _pf_vector(changes)
+    ref = tail_risk(data, confidence)
+    mass = (1 - confidence) * len(data)
+    if round(mass) > 0 and abs(mass - round(mass)) < 1e-12:
+        mass = float(round(mass))
+    # Any empirical alpha-quantile minimizes the piecewise linear objective.
+    minimizer = sorted(-x for x in data)[math.ceil(confidence * len(data)) - 1]
+    threshold = minimizer if eta is None else _pf_float(eta)
+
+    def loss_bound(level):
+        excess = math.fsum(max(0.0, -value - level) for value in data)
+        return _pf_float(level + excess / mass)
+
+    minimum = loss_bound(minimizer)
+    return {
+        "confidence": confidence,
+        "nobs": len(data),
+        "tail_mass": mass,
+        "short_tail": mass < 10,
+        "eta": threshold,
+        "objective": loss_bound(threshold),
+        "minimizer": minimizer,
+        "minimum": minimum,
+        "tail_cvar": ref["cvar"],
+        "absolute_error": abs(minimum - ref["cvar"]),
     }

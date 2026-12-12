@@ -143,7 +143,7 @@ k번째 학습 구간은 가격 행 k × `test`에서 시작하는 `train`개 �
 
 `methods[name].stats`에서 실제 회전율·거래비용·낙폭과 순수익률을 보세요. 각 방식의 `folds`에는 목표 비중, 순수익률, 회전율과 예측 위험에서 실현 위험을 뺀 값이 있습니다. `risk_rmse`와 `risk_mae`는 한 구간 단위입니다. 실현 위험은 실제 보유 비중으로 얻은 비용 차감 전 수익률의 표본 표준편차입니다. `mean_concentration`은 검증 구간별 목표 비중의 Σw² 평균입니다. `mean_weight_change`는 연속한 목표 비중 사이의 L1 거리 평균입니다. 비교 결과를 보고 배분법을 고른다면 최종 검증 데이터는 따로 남겨 두세요.
 
-자산 수는 1~20개, 입력 행렬당 원소는 최대 20만 개, 전망은 최대 20개, 서로 다른 배분법은 1~8개입니다. 학습과 검증에는 각각 최소 두 개의 수익률이 필요합니다. 완전한 검증 구간은 1~64개이고 검증 구간 수 × train × N²는 3천만 이하여야 합니다. 벌점 산출을 위한 과거 구간 재실행 상한까지 합쳐 시뮬레이션할 자산별 구간 수는 200만 개 이하입니다. 로컬 학습 자료 `kaist/lect/docs/quant/05_portfolio_construction.md`의 추정 오차와 표본 밖 비교 부분도 참고했습니다.
+자산 수는 1~20개, 입력 행렬당 원소는 최대 20만 개, 전망은 최대 20개, 서로 다른 배분법은 1~10개입니다. 학습과 검증에는 각각 최소 두 개의 수익률이 필요합니다. 완전한 검증 구간은 1~64개이고 검증 구간 수 × train × N²는 3천만 이하여야 합니다. 벌점 산출을 위한 과거 구간 재실행 상한까지 합쳐 시뮬레이션할 자산별 구간 수는 200만 개 이하입니다. 로컬 학습 자료 `kaist/lect/docs/quant/05_portfolio_construction.md`의 추정 오차와 표본 밖 비교 부분도 참고했습니다.
 
 ## 시점별 목표 비중 만들기
 
@@ -168,3 +168,78 @@ k번째 학습 구간은 가격 행 k × `test`에서 시작하는 `train`개 �
 - [Griveau-Billion, Richard와 Roncalli](https://arxiv.org/abs/1311.4057)는 리스크 패리티를 위한 좌표 하강법을 다룹니다.
 - [Jegadeesh와 Titman](https://doi.org/10.1111/j.1540-6261.1993.tb04702.x)의 상대 모멘텀 연구를 바탕으로 관측 기간과 보유 방식을 단순화했습니다.
 - [Gatev, Goetzmann과 Rouwenhorst](https://www.nber.org/papers/w7032)는 상대가치 거래를 연구했습니다. 여기서는 사용자가 두 자산을 정하고 이동 구간의 로그 가격 비율을 사용합니다.
+
+## 입력 순서와 예상 거래비용, 꼬리 손실 확인하기
+
+```python
+from apthq.allocation import allocation_report, compare_allocations, cvar_check, hrp_sensitivity
+from apthq.portfolio import rebalance
+from examples.allocation_lab import synthetic_prices
+
+cov = [[1, 0.8, 0.1], [0.8, 1, 0.2], [0.1, 0.2, 1]]
+check = hrp_sensitivity(cov)
+assert check["midpoint"]["max_l1"] > 0.32
+assert check["tree"]["max_l1"] < 1e-12
+
+prices = synthetic_prices()
+prior_weights = [0.3, 0.2, 0.3, 0.2]
+views = {"p": [[1, -1, 0, 0]], "q": [0.0003]}
+penalties = {"buy_cost_bps": 1, "sell_cost_bps": 2, "impact_bps": [1, 2, 3, 4]}
+fit = allocation_report(
+    prices[:81],
+    "bl_cost_aware",
+    current=prior_weights,
+    risk_aversion=10,
+    views=views,
+    optimizer_costs=penalties,
+)
+assert fit["converged"]
+partial = rebalance(prior_weights, fit["weights"], turnover_limit=fit["turnover"] / 2)
+print(partial)
+run = compare_allocations(
+    prices,
+    80,
+    20,
+    methods=["equal", "hrp", "hrp_tree", "black_litterman", "bl_cost_aware"],
+    views=views,
+    optimizer_costs=penalties,
+    risk_aversion=10,
+    options={
+        "lag": 1,
+        "buy_fee_bps": 1,
+        "sell_fee_bps": 2,
+        "impact_bps_at_adv": [1, 2, 3, 4],
+        "adv": 1.0,
+    },
+)
+for name, report in run["methods"].items():
+    print(name, report["stats"]["turnover"], report["stats"]["total_return"])
+tail = cvar_check([-0.30, -0.20, -0.20, -0.10] + [0.01] * 76)
+assert tail["tail_mass"] == 4 and abs(tail["minimum"] - 0.2) < 1e-12
+```
+
+### 순열 적용 후 원래 자산 순서 복구
+
+`hrp(cov, split="midpoint")`는 기존 방식입니다. 거리에 동점이 없어도 하위 트리의 방향이 바뀌면 중간 지점에서 나뉘는 자산 구성이 달라집니다. `split="tree"`는 실제 두 자식 묶음을 따라 재귀적으로 배분합니다. 일괄 비교에서는 `hrp_tree`를 사용하세요. 병합 거리가 같을 때는 이 방식도 동점 처리 순서의 영향을 받습니다.
+
+예제에서 중간 분할법을 ABC 순서로 적용하면 (0.375, 0.3125, 0.3125)입니다. CAB 순서로 계산한 후 ABC로 복원하면 (0.2632, 0.2632, 0.4737)입니다. [회귀 테스트](../tests/test_policies.py)에서 다음 결과를 확인합니다.
+
+| 배분 방식 | 원래 비중에서 최대 L1 변화 | 예측 위험 범위 | 동일비중 기준 회전율 범위 |
+|---|---:|---:|---:|
+| 중간 분할 | 0.3224 | 0.7406~0.7655 | 0.0430~0.2807 |
+| 실제 자식 묶음 | 0 | 0.7406 | 0.2807 |
+| 동일비중 | 0 | 0.7601 | 0 |
+
+`hrp_sensitivity(cov, current=None, permutations=None)`는 행과 열에 같은 순열을 적용해 배분한 뒤 원래 자산 순서로 되돌려 L1 변화를 측정합니다. 위험은 원래 공분산으로 계산한 √(wᵀΣw), 회전율은 Σ|w−current|입니다. 기본 현재 비중은 동일비중입니다. 6종목까지 모든 순열을 검사하고 더 크면 순환 이동과 역순을 검사합니다. 0부터 시작하는 자산 번호로 최대 720개 순열을 직접 지정할 수 있습니다. 원래 순서는 항상 포함합니다. 중복을 제외한 순열 수 × N³는 100만 이하여야 합니다.
+
+### 전망과 거래 마찰 함께 반영하기
+
+`bl_cost_aware`는 Black–Litterman 사후 평균을 비용 최적화의 μ로 사용합니다. `current`는 거래 직전 시가로 평가한 비중입니다. 체결이 지연되면 비중 결정 시점까지 관찰한 보유분만 최적화에 씁니다. 실제 체결에는 체결 시점까지의 가격 변동을 반영합니다. 전망을 생략하면 사전 평균이 유지되고 벌점이 0이면 일반 사후 평균 배분과 같아집니다. 벌점이 충분히 크면 제약을 충족하는 기존 비중을 유지할 수 있습니다.
+
+d = w − current일 때 γwᵀΣw/2 − μᵀw + Σ[bᵢ max(dᵢ,0) + sᵢ max(−dᵢ,0) + kᵢ |dᵢ|^1.5]를 최소화합니다. `buy_cost_bps`, `sell_cost_bps`, `impact_bps`는 `optimize_portfolio`에 직접 전달하거나 보고서와 비교 함수의 `optimizer_costs`에 넣습니다. 음수가 아닌 단일 값 또는 종목별 벡터를 받아 10,000으로 나눕니다. 매수·매도 비용이 생략되면 해당 방향에 `cost_bps`를 쓰고 충격 비용의 기본값은 0입니다. 좌우 미분을 구분하며 비선형 비용에는 단조 방향미분의 근을 이분법으로 구합니다. [두 종목 격자 검사](../tests/test_policies.py)에서 목적함수를 독립적으로 계산합니다.
+
+충격 계수는 포트폴리오 비중 한 단위 기준입니다. [리플레이의 제곱근 충격](costs.ko.md)과 특정 자산가치에서 일치시키려면 자산가치와 ADV의 단위를 맞춘 뒤 k의 bp 값으로 impact_bps_at_adv × √(자산가치 / ADV)를 넣습니다. 자산가치가 달라지면 고정 계수는 근삿값입니다. 최적화의 `estimated_cost`는 `linear_cost`와 `impact_cost`로 나뉩니다. 실제 리플레이 비용은 `options`에 따라 한 번만 차감합니다. 예제의 부분 조정은 회전율을 제한해 목표까지 절반만 이동합니다. 모든 주문이 같은 비율로 체결된다고 가정하는 간이 규칙이므로 실제 대기열의 체결을 예측하지는 않습니다.
+
+### 꼬리 관측 수 확인하기
+
+`cvar_check(changes, confidence=0.95, eta=None)`는 구간 수익률의 음수를 손실로 두고 η + Σ max(손실 − η, 0) / (T(1−α))를 최소화합니다. 표본 α 분위수가 이 [Rockafellar–Uryasev 목적함수](https://sites.math.washington.edu/~rtr/papers/rtr179-CVaR1.pdf)의 최솟값을 줍니다. 경계 관측의 부분 가중치까지 반영해 `tail_risk`와 대조합니다. η를 직접 주면 해당 후보의 목적함수 값도 계산합니다. 표본 밖 비교에는 순수익률에 대한 `cvar_validation`이 포함됩니다. 80개 관측에서 95% 신뢰수준의 꼬리 표본은 4개에 불과합니다. `short_tail`은 꼬리 가중치 합이 10 미만일 때 주의를 표시하는 예시 기준입니다. 주어진 수익률 경로에서의 검산만으로 새 데이터의 꼬리 추정 정확도를 보장할 수 없습니다.

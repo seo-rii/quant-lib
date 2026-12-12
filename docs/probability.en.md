@@ -66,8 +66,30 @@ For a unit stake, a success pays `payoff` and a failure loses one unit. Both pay
 | `fractional` | Multiply the capped calibrated stake by `fraction`. |
 | `guarded` | Abstain below `min_count` resolved calibration cases in the bin. Otherwise use the smaller of the calibrated estimate and the calibration bin's Wilson lower bound, then scale by `fraction`. |
 
-With 100 bps costs the example's calibrated strategy stakes 0.25 twice and loses 0.005 units after costs. Half sizing loses 0.0025 and the guarded strategy abstains. `net_pnl` adds outcomes at a common unit budget. `mean_log_growth` averages per-opportunity log growth including abstentions. The comparison scores resolved opportunities only and does not model capital locked in overlapping positions.
+With 100 bps costs the example's calibrated strategy stakes 0.25 twice and loses 0.005 units after costs. Half sizing loses 0.0025 and the guarded strategy abstains. `net_pnl` adds outcomes at a common unit budget. `mean_log_growth` averages per-opportunity log growth including abstentions. These fixed-stake scores use resolved opportunities. The separate capital ledger below includes open commitments.
 
 Defaults are 10 bins, payoff 1, cost 0, fraction 0.5, cap 0.25, minimum count 10 and threshold 0. Allow 3–50,000 rows, 1–50 bins and up to 16 named regimes. Training and calibration each need a resolved outcome. Require 0 ≤ c < payoff ≤ 10⁶, 0 < cap × (1+c) < 1 and fraction and threshold in [0,1].
 
 Reading-map connections include B5 `머신러닝 시스템 설계` sections 6.2.2 and 8.2.3, and B7 `머신러닝 리스크 관리 with 파이썬` section 3.1.3.
+
+### Reserve capital for overlapping decisions
+
+`test.capital` simulates one independent ledger per policy through `as_of`. Each starts with one cash unit. The stake request is a fraction of the **original** unit, as in `test.sizing`. At decision t first settle all outcomes released at t, then submit the new request. Reserve stake × (1 + cost) for the maximum possible loss. A loss consumes the reserve. A win releases stake × (1 + payoff) to free cash. This accounts for fees once. A missing label or release date keeps the full commitment open. Equity equals free cash plus unreleased reserves at cost.
+
+```python
+from apthq.probability import probability_validation
+
+settings = dict(train=2, calibrate=2, cap=0.25, available_at=[1, 2, 3, 4] + [10] * 6)
+p, y = [0.99] * 10, [1] * 10
+early = probability_validation(p, y, as_of=9, **settings)
+late = probability_validation(p, y, as_of=10, **settings)
+open_book = early["test"]["capital"]["raw_kelly"]
+assert open_book["reserved"] == 1 and open_book["free_cash"] == 0
+book = late["test"]["capital"]["raw_kelly"]
+assert book["settled"] == 4 and book["rejected"] == 2
+assert book["free_cash"] == 2 and book["reserved"] == 0
+```
+
+Six simultaneous requests of 0.25 would use 1.5 units. Only four can be funded. Under `reservation="scale"`, a request exceeding available cash shrinks to the affordable size. If no cash remains it is rejected. Under `"reject"`, any shortfall rejects the entire request. Inspect `scaled`, `rejected`, `peak_reserved` and `open`. The final cutoff can extend past the last forecast. Regimes share capital, so only the combined test has a ledger. The [tests](../tests/test_policies.py) also cover same-time release and positive costs.
+
+These are fixed-budget scenarios with known binary payoffs. A drawdown-probability constraint would require a separate [risk-constrained Kelly model](https://web.stanford.edu/~boyd/papers/kelly.html). [Doubly robust off-policy evaluation](https://arxiv.org/abs/1503.02834) would also need logged action probabilities, sufficient action coverage and a reward model. The forecasts and binary labels alone do not identify those counterfactuals.
