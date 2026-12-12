@@ -1,0 +1,15 @@
+{
+  "research_id": "synthetic-signals",
+  "candidate_family_id": "trend-01",
+  "hypothesis": "Trend persistence survives a one-bar delay and explicit costs.",
+  "holdout_id": "synthetic-close-122-180",
+  "dataset": {
+    "universe": ["close"],
+    "clock": "integer bars, observed at close",
+    "adjustment": "none",
+    "currency": "synthetic",
+    "revision": "market-v1"
+  },
+  "preprocessing": "fixed causal rules",
+  "excluded": []
+}

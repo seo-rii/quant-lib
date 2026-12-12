@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 from . import __version__
-from .tools import call, descriptors, read_csv
+from .tools import call, descriptors, read_dataset
 
 
 def main(argv=None):
@@ -23,6 +23,7 @@ def main(argv=None):
         "arguments", nargs="?", default="{}", help="JSON object, - for stdin, or @file.json"
     )
     run.add_argument("--history", help="explicit .jsonl experiment log")
+    run.add_argument("--manifest", help="metadata JSON file for --history")
     log = sub.add_parser("history", help="verify and summarize a local experiment log")
     log.add_argument("path")
     server = sub.add_parser("mcp", help="start sequential stdio server")
@@ -76,7 +77,8 @@ def main(argv=None):
         else:
             if args.time_format and not args.csv:
                 raise ValueError("--time-format requires --csv")
-            columns = read_csv(args.csv, args.time_format) if args.csv else {}
+            dataset = read_dataset(args.csv, args.time_format) if args.csv else {}
+            columns = dataset.get("columns", {})
             if args.command == "mcp":
                 from .server import serve
 
@@ -86,10 +88,24 @@ def main(argv=None):
                 raw = sys.stdin.read()
             elif raw.startswith("@"):
                 raw = Path(raw[1:]).read_text(encoding="utf-8")
+            if args.manifest and not args.history:
+                raise ValueError("--manifest requires --history")
             if args.history is not None:
                 from .history import logged_call
 
-                out = logged_call(args.history, args.name, json.loads(raw), columns)
+                meta = (
+                    json.loads(Path(args.manifest).read_text(encoding="utf-8"))
+                    if args.manifest
+                    else {}
+                )
+                out = logged_call(
+                    args.history,
+                    args.name,
+                    json.loads(raw),
+                    columns,
+                    meta,
+                    dataset.get("timestamps"),
+                )
             else:
                 out = call(args.name, json.loads(raw), columns)
         print(json.dumps(out, allow_nan=False, ensure_ascii=False, indent=2))

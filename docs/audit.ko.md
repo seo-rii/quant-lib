@@ -42,3 +42,16 @@ CLI 예제는 합성 가격과 후보 세 개를 사용합니다. 시드 42에�
 CLI에서 `audit`, `compare`, `experiment`, `walk_forward`, `null_search`에 `--history`를 선택적으로 붙입니다. 전용 .jsonl 파일을 한 프로세스에서 사용하세요. 추가 기록 전에 기존 체크섬을 검사합니다. `history 경로`는 검증한 실행 목록을 보여줍니다. 성공하면 UTC 시각, 버전, 패키지 소스·요청·수치 자료의 SHA-256, 입력 설정(생략한 기본값은 해당 버전 기준), 도구 출력을 기록합니다. `audit`에서는 학습 후보별 성과도 보존합니다. 재현에 필요한 입력과 설정은 별도 보관하세요. 가격 원본과 경로는 기록하지 않습니다. 계산 실패 시 해시와 예외 종류를 기록합니다. CLI 구문 분석 및 파일 읽기 오류는 기록 전에 발생합니다.
 
 비공개 이력은 Git에서 제외된 `runs/`를 권장합니다. 체크섬은 우발적인 편집과 잘린 줄을 찾습니다. 작성자 인증과 삭제 탐지는 제공하지 않습니다. MCP 서버는 이력을 쓰지 않습니다. 로컬 Quant 교재 3·6·17장을 참고했습니다.
+
+## 후보 계보와 검증 구간 열람 기록
+
+```sh
+python3 -m apthq call audit @examples/audit.json --csv examples/market.csv --manifest examples/manifest.json --history runs/family.jsonl
+python3 -m apthq history runs/family.jsonl
+```
+
+[메타데이터 파일](../examples/manifest.json)은 CLI 전용입니다. `pairs_lab`, `compare_allocations`, `learning_test`, `volatility_test`, `arima_test`도 기록합니다. 버전 2는 버전 1 이력도 읽습니다. trial_id를 생략하면 고유 ID를 생성합니다. parent_trial_id는 같은 파일의 앞선 ID로 지정하세요. 사전 정의한 검정군에서는 research_id, candidate_family_id, hypothesis를 유지합니다. 기본값을 반영한 뒤 인자가 같은 후보도 순서대로 남기고 duplicate_of에 첫 인덱스를 표시합니다. 수동 제외 항목과 사유는 excluded에 적습니다. 계산 실패도 예외 종류·사유·후보 해시를 남깁니다. 재현을 위해 입력 파일을 별도 보관하세요.
+
+`effective`에는 도구 기본값과 방향별 수수료·후보 인자가 포함됩니다. 결과에는 해당 도구의 분할 경계, 진단값과 점수가 있습니다. `inputs`에는 수치 입력 해시가 있고 CSV 시간 문자열은 별도 지문으로 남깁니다. dataset에 조정 방식·수정 버전·시각 의미·통화·유니버스를 기록합니다. 필요하면 preprocessing, solver, fitted_state_sha256, effective_trials_basis를 제공합니다. 소스 복제본에서는 CLI가 Git 커밋과 수정 상태를 확인합니다. release_sha256, bundle_sha256, fixture_sha256으로 외부 증거와 연결합니다. 휠 설치에는 Git 정보가 없을 수 있습니다. 실행기·소스·출력 지문을 대조하세요.
+
+같은 구간에는 같은 holdout_id를 부여하세요. 성공한 호출에 이 ID가 붙으면 열람으로 기록합니다. 같은 파일에서 다시 쓰면 개발 구간으로 표시하고 이전 실험과 열람 횟수를 남깁니다. 기록 밖의 열람·ID 변경·파일 삭제는 탐지할 수 없습니다. 검증 결과를 보고 수정했다면 새 평가 자료가 필요합니다. 메타데이터와 출력이 그대로 저장되므로 민감 정보나 원본 자료를 넣지 마세요.
