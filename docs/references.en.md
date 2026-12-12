@@ -26,3 +26,19 @@ This index uses the titles and sections supplied in the 12 December 2026 review.
 ## One falsifiable comparison
 
 Run `python3 -m examples.pairs_lab`. With the example seeds and 99 simulated null paths, independent walks give a formation p-value of 0.87. Both the stable and broken relationship give 0.01 because their first 120 observations match. The test has no knowledge of the later break. Inspect turnover, drawdown and net return after formation. In `python3 -m examples.allocation_lab`, hold the 80/20 training and test windows, one-step lag and 3 bp per-side replay cost fixed while changing covariance estimates. A lower risk error need not imply a higher realized return. Both examples use synthetic inputs.
+
+## Recheck a boundary before deployment
+
+| Starting point | Concrete adaptation | Counterexample and check |
+|---|---|---|
+| B6 · event time and B9 · finite precision | [Exact timestamps](data-contract.en.md), decimal order and queue floors | [Adjacent nanoseconds](../tests/test_boundaries.py) and [29% of 500 units](../tests/test_execution_edges.py) |
+| B10 · projection | [Scale-aware residual checks](factors.en.md) before gross normalization | [Perfectly explained scores](../tests/test_residuals.py) must stay flat |
+| B1 · selection and B4 · changes | [NIST CUSUM](https://www.itl.nist.gov/div898/handbook/pmc/section3/pmc323.htm) with local [finite-path calibration](pairs.en.md) | [Separate alarm and trading decisions](../tests/test_change.py) even when the formation passes |
+| B5 · evaluation | [Paired forecast errors](forecast-comparison.en.md) and [inventory decisions](decision.en.md) | [Delayed outcomes](../tests/test_forecast.py), [one remaining turn](../tests/test_decision.py) and [unfilled quantity](../tests/test_shortfall.py) |
+
+Run the [independent synthetic checks](../examples/quant_checks.py) from this checkout. The long version needs a local compiler. It adds the C++ fixtures and recalibrates thresholds. These thresholds, costs and breaks are choices for this simulation.
+
+```sh
+python3 -I -S examples/quant_checks.py --quick
+python3 -I -S examples/quant_checks.py --cpp --compiler g++ --paths 2000
+```

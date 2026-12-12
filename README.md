@@ -31,6 +31,25 @@ trial = backtest(prices, targets, lag=1, fee_bps=2, slippage_bps=1)
 print(trial["weights"], trial["stats"]["total_return"])
 ```
 
+## Start from your observations
+
+|Available data|First calculation and minimum input|Limit and next check|
+|---|---|---|
+|One close column|`breakout` needs one more observation than its window|No queue priority. Check [common readiness](docs/research.en.md).|
+|Asset scores and exposures|`neutralize` with three assets and a single style|Inspect [norms before scaling](docs/factors.en.md) for nearly zero residuals.|
+|Quotes and fills|`target_order` with cash, quotes and lot. Supply decision, arrival and terminal prices for `implementation_shortfall`.|Avoid subtracting [missed volume](docs/costs.en.md) again.|
+|Finite opportunities and signal|`inventory_policy` with two stages and persistence 0.9|Lagged orders need [additional state](docs/decision.en.md).|
+|Two aligned forecasts|`loss_table` with target and release time|[Error and net P&L](docs/forecast-comparison.en.md) can rank differently.|
+
+The [synthetic checks](examples/quant_checks.py) default to 2,000 paths per scenario. `--quick` skips that simulation. Add `--cpp` for compiler boundary checks. Both language guides use the same executable fixtures.
+
+```sh
+python3 -I -S examples/quant_checks.py --quick
+python3 -m examples.decision_lab
+python3 -m examples.forecast_lab
+python3 -m apthq list --group execution
+```
+
 ## Choose a path
 
 | Goal | Start here |
@@ -38,8 +57,8 @@ print(trial["weights"], trial["stats"]["total_return"])
 | Decide when an input is usable | [Clocks and revisions](docs/data-contract.en.md) · [Labels and fitted states](docs/learning.en.md) |
 | Check units, fills and porting assumptions | [Accounting comparison](docs/accounting.en.md) · [Python and C++](docs/contracts.en.md) |
 | Find evidence and limitations | [Books, papers and tests](docs/references.en.md) · [Pair formation and hedging](docs/pairs.en.md) |
-| Run any of 73 calculations from the terminal or MCP | [Tool reference](docs/tools.en.md) · [One request per tool](examples/calls.json) |
-| Build a causal price strategy | [10 strategies, 10 indicators and 4 streaming classes](docs/signals.en.md) |
+| Run any of 85 calculations from the terminal or MCP | [Tool reference](docs/tools.en.md) · [One request per tool](examples/calls.json) |
+| Build a causal price strategy | [11 strategies, 10 indicators and 4 streaming classes](docs/signals.en.md) |
 | Allocate risk, trade a pair, rotate holdings or cap turnover | [Multi-asset guide](docs/portfolio.en.md) |
 | Account for costs, select parameters, assess overfitting | [Replay equations and evaluation protocol](docs/research.en.md) · [Lab](examples/lab.py) |
 | Simulate market depth, price options, size trades | [Execution and calculator guide](docs/calculators.en.md) |

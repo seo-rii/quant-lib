@@ -31,6 +31,25 @@ trial = backtest(prices, targets, lag=1, fee_bps=2, slippage_bps=1)
 print(trial["weights"], trial["stats"]["total_return"])
 ```
 
+## 입력 형태로 시작하기
+
+| 가진 자료 | 첫 계산과 최소 입력 | 알 수 없는 것과 다음 검산 |
+|---|---|---|
+| 종가 한 열 | `breakout`은 창보다 관측치가 하나 더 필요 | 대기열 순서는 알 수 없습니다. [공통 워밍업](docs/research.ko.md) 확인 |
+| 종목별 점수와 노출 | `neutralize`에 점수 3개와 스타일 한 열 | 잔차가 작으면 [정규화 전 노름](docs/factors.ko.md) 확인 |
+| 한 호가와 체결 기록 | `target_order`에 현금·호가·로트, `implementation_shortfall`에 결정·도착·종료가 | [미체결 비용](docs/costs.ko.md)을 현금에서 다시 빼지 않기 |
+| 남은 기회와 신호 | `inventory_policy`에 2회, 유지 확률 0.9 | 지연 주문은 [상태 확장](docs/decision.ko.md) 필요 |
+| 같은 시점의 두 예측 | `loss_table`에 목표와 공개 시각 | [오차와 순수익](docs/forecast-comparison.ko.md)의 순위가 다를 수 있습니다. |
+
+[합성 검산 스크립트](examples/quant_checks.py)는 기본 2,000개 경로로 변화를 감시합니다. `--quick`은 대규모 경로 실험을 건너뜁니다. `--cpp`를 추가하면 컴파일러로 언어별 경계도 확인합니다. 한영 문서의 검산 입력은 같은 예제를 공유합니다.
+
+```sh
+python3 -I -S examples/quant_checks.py --quick
+python3 -m examples.decision_lab
+python3 -m examples.forecast_lab
+python3 -m apthq list --group execution
+```
+
 ## 목적별 바로가기
 
 | 할 일 | 문서와 예제 |
@@ -38,8 +57,8 @@ print(trial["weights"], trial["stats"]["total_return"])
 | 어떤 입력을 언제 쓸 수 있는지 확인 | [시점·수정 이력](docs/data-contract.ko.md) · [라벨과 학습 상태](docs/learning.ko.md) |
 | 수량·비용·체결 가정과 이식 차이 확인 | [회계 비교표](docs/accounting.ko.md) · [Python과 C++](docs/contracts.ko.md) |
 | 모델의 검증 범위와 출처 찾기 | [도서·원전과 테스트](docs/references.ko.md) · [페어 형성과 헤지](docs/pairs.ko.md) |
-| CLI나 MCP로 73개 계산 도구 실행 | [전체 도구](docs/tools.ko.md) · [도구별 요청 예시](examples/calls.json) |
-| 미래 가격을 쓰지 않는 신호 구현 | [전략 10개, 지표 10개, 스트리밍 클래스 4개](docs/signals.ko.md) |
+| CLI나 MCP로 85개 계산 도구 실행 | [전체 도구](docs/tools.ko.md) · [도구별 요청 예시](examples/calls.json) |
+| 미래 가격을 쓰지 않는 신호 구현 | [전략 11개, 지표 10개, 스트리밍 클래스 4개](docs/signals.ko.md) |
 | 리스크 배분, 페어 매매, 종목 교체, 회전율 제한 | [다자산 전략](docs/portfolio.ko.md) |
 | 비용 반영, 파라미터 선택, 과적합 점검 | [시뮬레이션 수식과 실험 절차](docs/research.ko.md) · [실습 코드](examples/lab.py) |
 | 호가 체결, 옵션 가격, 주문 수량 계산 | [체결 모델과 계산기](docs/calculators.ko.md) |

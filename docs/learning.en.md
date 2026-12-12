@@ -74,3 +74,5 @@ assert moments.count == 1 and later.mean == 4
 - Limits are 50,000 rows, 1–16 finite features after warm-up, 1–64 complete folds and at least two eligible rows per fit. Rows × folds ≤ 2 million and summed fit rows × feature count² ≤ 5 million. Partial tail blocks stay unused. Keep a separate final sample when changing hyperparameters.
 
 Reading pointers supplied in the review are B1 *퀀트 투자를 위한 머신러닝·딥러닝 알고리듬 트레이딩*, 2nd ed., ch. 6 pp. 285–287, B4 *실전 시계열 분석* §14.2.2 and B5 *머신러닝 시스템 설계* §5.3. Local course chapter `kaist/lect/docs/quant/03_validation_and_leakage.md` covers purging, embargo, CPCV and PBO.
+
+[Input clocks](data-contract.en.md) and [loss clocks](forecast-comparison.en.md) serve different decisions. At fit time t use only earlier releases. When reviewing forecasts at a cutoff, count targets released by that cutoff including equality. Resolve ties with sequence ticks before splitting. Preserve missing or pending dates on the loss clock.

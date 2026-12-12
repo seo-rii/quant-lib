@@ -26,3 +26,19 @@
 ## 직접 확인하는 비교 실험
 
 `python3 -m examples.pairs_lab`을 실행합니다. 예제의 시드와 귀무 경로 99개를 사용하면 독립 랜덤워크의 형성 구간 p값은 0.87입니다. 관계가 유지되는 경로와 이후 깨지는 경로는 처음 120개 관측치가 같아 둘 다 0.01입니다. 형성 구간 검정으로 이후 붕괴를 알 수 없습니다. 이후 회전율·낙폭·순수익을 비교하세요. `python3 -m examples.allocation_lab`은 학습 80구간, 검증 20구간, 지연 한 구간과 편도 비용 3bp를 고정하고 공분산 추정기를 바꿉니다. 위험 오차가 작아도 실현 수익률은 더 낮을 수 있습니다. 두 예제 모두 합성 자료를 씁니다.
+
+## 배포 전 경계 검산
+
+| 출발점 | 적용한 방식 | 반례와 검산 |
+|---|---|---|
+| B6 사건 시각과 B9 유한 정밀도 | [정확한 시각](data-contract.ko.md)과 십진 기준 주문·대기열 내림 | [1ns 차이](../tests/test_boundaries.py)와 [500주의 29%](../tests/test_execution_edges.py) |
+| B10 투영 | 총노출 정규화 전 [규모에 따른 잔차 검사](factors.ko.md) | [스타일로 전부 설명되는 점수](../tests/test_residuals.py)의 노출은 0 |
+| B1 선택과 B4 구조 변화 | [NIST CUSUM](https://www.itl.nist.gov/div898/handbook/pmc/section3/pmc323.htm)에 [유한 경로 보정](pairs.ko.md) 적용 | 형성 검정을 통과해도 [경보와 거래 결정을 구분](../tests/test_change.py) |
+| B5 평가 | [대응 예측 오차](forecast-comparison.ko.md)와 [재고 결정](decision.ko.md) | [지연된 결과](../tests/test_forecast.py), [남은 한 차례](../tests/test_decision.py), [미체결 수량](../tests/test_shortfall.py) |
+
+저장소 루트에서 [독립 합성 검산](../examples/quant_checks.py)을 실행한다. 긴 버전은 로컬 컴파일러로 C++ 예제를 확인하고 문턱값을 다시 보정한다. 문턱값·비용·변화 시나리오는 이 실험에서 정한 조건이다.
+
+```sh
+python3 -I -S examples/quant_checks.py --quick
+python3 -I -S examples/quant_checks.py --cpp --compiler g++ --paths 2000
+```
