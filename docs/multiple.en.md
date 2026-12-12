@@ -36,7 +36,7 @@ Do not assume that correlated strategy variants satisfy the BH condition. For ar
 
 `deflated_sharpe(changes, trial_sharpes, effective_trials=None, risk_free=0)` substitutes a zero-skill expected maximum benchmark. Supply all trial Sharpe ratios including the selected one on the same sample, cost assumptions and **per-bar** units. Use periods=1 in performance. For effective count N > 1 and cross-trial sample deviation s, B ≈ s[(1−γ)Φ⁻¹(1−1/N)+γΦ⁻¹(1−1/(Ne))], γ ≈ 0.577216. One effective trial or zero dispersion gives B = 0. effective_trials accepts any real number from 1 to the trial count. Compare dsr with psr_zero.
 
-The default treats all trials as independent. A justified integer effective count between one and the full count can be supplied. The function cannot infer dependence from a list of Sharpes. The maximum approximation can be inaccurate for small N. Both scores rely on stable return moments and independence over time. They are normal approximations, with no posterior interpretation or future performance guarantee.
+The default treats all trials as independent. A justified effective count between one and the full count can be supplied. The function cannot infer dependence from a list of Sharpes. The maximum approximation can be inaccurate for small N. Both scores rely on stable return moments and independence over time. They are normal approximations, with no posterior interpretation or future performance guarantee.
 
 ## References
 
