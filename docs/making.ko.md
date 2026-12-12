@@ -10,8 +10,15 @@
 from apthq.making import passive_replay
 
 events = [
-    {"kind": "place", "mid": 100, "id": "b", "side": "buy",
-     "price": 99, "units": 3, "ahead": 4},
+    {
+        "kind": "place",
+        "mid": 100,
+        "id": "b",
+        "side": "buy",
+        "price": 99,
+        "units": 3,
+        "ahead": 4,
+    },
     {"kind": "reduce", "mid": 100, "side": "buy", "price": 99, "units": 3},
     {"kind": "trade", "mid": 100, "side": "buy", "price": 99, "units": 5},
     {"kind": "mark", "mid": 97},

@@ -4,9 +4,9 @@
 ```python
 from apthq.probability import bayes, beta_predictive, game_edge
 
-assert abs(bayes([2,1], [[.1,.4]])[0] - 1/3) < 1e-10
-print(beta_predictive(7,1,draws=4)["pmf"])
-r = game_edge([90,110], [1,1], [.9,.1], 98, seed=42)
+assert abs(bayes([2, 1], [[0.1, 0.4]])[0] - 1 / 3) < 1e-10
+print(beta_predictive(7, 1, draws=4)["pmf"])
+r = game_edge([90, 110], [1, 1], [0.9, 0.1], 98, seed=42)
 assert abs(r["edge_per_attempt"] + 3) < 1e-10
 ```
 

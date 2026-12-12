@@ -8,12 +8,12 @@
 from apthq.technical import trend_filter, atr_trailing, confirmed_pivots, volume_filter
 
 p = [10, 11, 12, 13, 14, 15]
-h, low = [x+1 for x in p], [x-1 for x in p]
+h, low = [x + 1 for x in p], [x - 1 for x in p]
 v = [1, 3, 1, 2, 2, 2]
 w = trend_filter(h, low, p, v, window=2, confirm=2)
 assert w == [0, 0, 0, 1, 1, 1]
 print(atr_trailing(h, low, p, w, window=2))
-assert confirmed_pivots([10,13,12,11], [8,9,8,7], 1, 2)[3] == (None, 13)
+assert confirmed_pivots([10, 13, 12, 11], [8, 9, 8, 7], 1, 2)[3] == (None, 13)
 print(volume_filter(p, v, train=3))
 ```
 

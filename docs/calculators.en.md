@@ -10,7 +10,7 @@ from apthq.execution import book_features, target_order, sweep, replay_book
 bids, asks = [[99, 6], [98, 3]], [[101, 2], [102, 3]]
 features = book_features(bids, asks, previous=[99, 3, 102, 5])
 assert features["weighted_mid"] == 100.5 and features["ofi"] == 1
-order = target_order(1000, 1000, 0, .5, 99, 101, max_units=6)
+order = target_order(1000, 1000, 0, 0.5, 99, 101, max_units=6)
 fill = sweep(asks, order["quantity"], order["limit"], fee_bps=2)
 assert fill["filled"] == 2 and fill["remaining"] == 3
 
@@ -36,11 +36,11 @@ Each level is [positive price, positive integer units]. Sort bids strictly desce
 ```python
 from apthq.pricing import black_scholes, implied_vol, kelly, position_size
 
-quote = black_scholes(100, 100, 1, .05, .2)
+quote = black_scholes(100, 100, 1, 0.05, 0.2)
 assert round(quote["price"], 4) == 10.4506
-assert abs(implied_vol(quote["price"], 100, 100, 1, .05) - .2) < 1e-8
-assert position_size(10000, 100, 95, .01, lot=3, fee_bps=10)["units"] == 18
-assert round(kelly(.6, 1)["weight"], 3) == .1
+assert abs(implied_vol(quote["price"], 100, 100, 1, 0.05) - 0.2) < 1e-8
+assert position_size(10000, 100, 95, 0.01, lot=3, fee_bps=10)["units"] == 18
+assert round(kelly(0.6, 1)["weight"], 3) == 0.1
 ```
 
 [European Black–Scholes–Merton](https://formal-applied-math.github.io/formal-mathfin/m/MathFin.Models.BlackScholes.DividendsGreeks.html) assumes continuous rates and dividend yields, constant volatility and no early exercise. Enter decimals, years and positive spot, strike, time and volatility. Choose `kind="call"` or `"put"`. Delta and gamma refer to spot, theta is per calendar year, vega and rho are per 1.0 absolute volatility and rate change. Divide the latter two by 100 for one percentage point. Implied volatility bisects 64 times on the open bracket (1e−8, 10). It rejects endpoint prices including numerically indistinguishable deep intrinsic values.

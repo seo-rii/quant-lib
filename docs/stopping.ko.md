@@ -5,13 +5,13 @@
 ```python
 from apthq.stopping import optimal_stopping, bayesian_stopping, calibration
 
-plan = optimal_stopping([[0], [1], [16]], [[1]], cost=1, discount=.5)
+plan = optimal_stopping([[0], [1], [16]], [[1]], cost=1, discount=0.5)
 assert plan["values"] == [[2.5], [7], [16]]
 game = bayesian_stopping(2)
 assert game["thresholds"] == [0, 1]
-assert abs(game["value"] - 1/12) < 1e-12
-scores = calibration([.25, .5, .75, 1], [0, 1, 0, 1], bins=2)
-assert abs(scores["ece"] - .125) < 1e-12
+assert abs(game["value"] - 1 / 12) < 1e-12
+scores = calibration([0.25, 0.5, 0.75, 1], [0, 1, 0, 1], bins=2)
+assert abs(scores["ece"] - 0.125) < 1e-12
 ```
 
 ## 지금 멈출지 비용을 내고 기다릴지 결정하기

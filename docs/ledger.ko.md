@@ -8,17 +8,24 @@
 from apthq.ledger import order_ledger
 
 events = [
-    {"type":"submit","order_id":"a","symbol":"A","side":"buy","quantity":5,"limit":100},
-    {"type":"cancel","order_id":"a"},
-    {"type":"fill","order_id":"a","fill_id":"f1","quantity":2,"price":99},
-    {"type":"cancel_ack","order_id":"a"},
+    {
+        "type": "submit",
+        "order_id": "a",
+        "symbol": "A",
+        "side": "buy",
+        "quantity": 5,
+        "limit": 100,
+    },
+    {"type": "cancel", "order_id": "a"},
+    {"type": "fill", "order_id": "a", "fill_id": "f1", "quantity": 2, "price": 99},
+    {"type": "cancel_ack", "order_id": "a"},
 ]
-pending = order_ledger(1000, events[:3], holdings={"B":3}, fee_bps=10)
+pending = order_ledger(1000, events[:3], holdings={"B": 3}, fee_bps=10)
 assert pending["reserved_cash"] == 300.3
 assert pending["available_cash"] == 501.502
-final = order_ledger(1000, events, holdings={"B":3}, fee_bps=10)
+final = order_ledger(1000, events, holdings={"B": 3}, fee_bps=10)
 assert final["available_cash"] == 801.802
-assert final["holdings"] == {"A":2, "B":3}
+assert final["holdings"] == {"A": 2, "B": 3}
 ```
 
 매수 시 500.5를 예약합니다. 취소 대기 중 2개가 체결되어 거래대금 198과 수수료 0.198을 차감합니다. 남은 3개에 해당하는 300.3은 취소 확인까지 유지합니다. 이때 B 종목도 매수하려면 가용 현금 안에서 주문해야 합니다.

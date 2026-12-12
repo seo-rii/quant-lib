@@ -8,17 +8,24 @@
 from apthq.ledger import order_ledger
 
 events = [
-    {"type":"submit","order_id":"a","symbol":"A","side":"buy","quantity":5,"limit":100},
-    {"type":"cancel","order_id":"a"},
-    {"type":"fill","order_id":"a","fill_id":"f1","quantity":2,"price":99},
-    {"type":"cancel_ack","order_id":"a"},
+    {
+        "type": "submit",
+        "order_id": "a",
+        "symbol": "A",
+        "side": "buy",
+        "quantity": 5,
+        "limit": 100,
+    },
+    {"type": "cancel", "order_id": "a"},
+    {"type": "fill", "order_id": "a", "fill_id": "f1", "quantity": 2, "price": 99},
+    {"type": "cancel_ack", "order_id": "a"},
 ]
-pending = order_ledger(1000, events[:3], holdings={"B":3}, fee_bps=10)
+pending = order_ledger(1000, events[:3], holdings={"B": 3}, fee_bps=10)
 assert pending["reserved_cash"] == 300.3
 assert pending["available_cash"] == 501.502
-final = order_ledger(1000, events, holdings={"B":3}, fee_bps=10)
+final = order_ledger(1000, events, holdings={"B": 3}, fee_bps=10)
 assert final["available_cash"] == 801.802
-assert final["holdings"] == {"A":2, "B":3}
+assert final["holdings"] == {"A": 2, "B": 3}
 ```
 
 The buy reserves 500.5. While cancellation is pending, two units fill for 198 plus 0.198 in fees. The remaining three still reserve 300.3 until the acknowledgement. A concurrent buy of symbol B must fit the available balance.

@@ -12,8 +12,8 @@ x = [0, 1, 4, 9, 16]
 assert difference(x, d=2) == [2, 2, 2]
 assert arima_forecast(x, p=0, d=2, steps=2)["forecast"] == [25, 36]
 
-spread = ou_path(18, 10, math.log(2)/2, 0, steps=5, dt=2)
-assert abs(ar_fit(spread)["ar"][0] - .5) < 1e-9
+spread = ou_path(18, 10, math.log(2) / 2, 0, steps=5, dt=2)
+assert abs(ar_fit(spread)["ar"][0] - 0.5) < 1e-9
 assert abs(ou_fit(spread, dt=2)["half_life"] - 2) < 1e-9
 ```
 

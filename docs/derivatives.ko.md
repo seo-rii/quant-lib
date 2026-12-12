@@ -6,17 +6,21 @@
 
 ```python
 from apthq.derivatives import (
-    bond_metrics, delta_hedge, monte_carlo, put_call_parity, vasicek_discount,
+    bond_metrics,
+    delta_hedge,
+    monte_carlo,
+    put_call_parity,
+    vasicek_discount,
 )
 
-mc = monte_carlo(100, 100, 1, .05, .2, pairs=10000, seed=42)
+mc = monte_carlo(100, 100, 1, 0.05, 0.2, pairs=10000, seed=42)
 print(mc["price"], mc["standard_error"], mc["analytic"])
 assert put_call_parity(8, 8, 100, 100, 1, 0)["residual"] == 0
-hedge = delta_hedge([100, 103, 98, 105], 100, .25, .03, .2, fee_bps=2)
+hedge = delta_hedge([100, 103, 98, 105], 100, 0.25, 0.03, 0.2, fee_bps=2)
 print(hedge["pnl"], hedge["fees"])
-b = bond_metrics(100, .04, 5, .05)
+b = bond_metrics(100, 0.04, 5, 0.05)
 assert round(b["price"], 4) == 95.6240
-print(vasicek_discount(.03, 5, .3, .05, .01)["discount"])
+print(vasicek_discount(0.03, 5, 0.3, 0.05, 0.01)["discount"])
 ```
 
 ## 유럽형 옵션

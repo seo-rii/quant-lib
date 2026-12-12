@@ -8,12 +8,12 @@ Use `factor_report(prices, scores, horizons=(1, 5, 10), quantiles=3, lag=1)` to 
 from apthq.factors import factor_report, ranks
 
 assert ranks([1, 2, 2, 3]) == [1.0, 2.5, 2.5, 4.0]
-prices = [[95, 102, 95, 97], [100]*4, [100, 110, 130, 140]]
+prices = [[95, 102, 95, 97], [100] * 4, [100, 110, 130, 140]]
 scores = [[1, 2, 2, 3], [1, 2, 2, 3], [1, 2, 2, 3]]
 out = factor_report(prices, scores, horizons=[1, 2], quantiles=2, lag=1)
 one = out["horizons"]["1"]
 assert one["ic_n"] == 1 and one["icir"] is None
-assert abs(one["spread"] - .2) < 1e-12
+assert abs(one["spread"] - 0.2) < 1e-12
 assert out["horizons"]["2"]["rank_ic"] is None
 ```
 

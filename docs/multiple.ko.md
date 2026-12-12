@@ -7,12 +7,12 @@
 ```python
 from apthq.multiple import adjust_pvalues, probabilistic_sharpe, deflated_sharpe
 
-p = [.01, .001, .04, .03, .08]
+p = [0.01, 0.001, 0.04, 0.03, 0.08]
 assert adjust_pvalues(p, "holm")["discoveries"] == 2
 assert adjust_pvalues(p, "bh")["discoveries"] == 4
-r = [.01, -.02, .04, -.01, .02, .01]
+r = [0.01, -0.02, 0.04, -0.01, 0.02, 0.01]
 fixed = probabilistic_sharpe(r)
-search = deflated_sharpe(r, [-.2, .1, fixed["sharpe"]])
+search = deflated_sharpe(r, [-0.2, 0.1, fixed["sharpe"]])
 print(fixed["psr"], search["benchmark"], search["dsr"])
 ```
 

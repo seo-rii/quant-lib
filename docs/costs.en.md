@@ -5,13 +5,22 @@
 ```python
 from apthq.backtest import trade_cost, replay
 
-quote = trade_cost(-2500, adv=10000, impact_bps_at_adv=20,
-                   buy_fee_bps=1, sell_fee_bps=3, slippage_bps=1)
+quote = trade_cost(
+    -2500, adv=10000, impact_bps_at_adv=20, buy_fee_bps=1, sell_fee_bps=3, slippage_bps=1
+)
 assert quote["trading_cost"] == 3.5 and quote["cash_change"] == 2496.5
-p = [[100,100],[101,99],[102,98],[100,98]]
-targets = [[.4,-.3]] * len(p)
-stats = replay(p, targets, lag=1, adv=[10,5], impact_bps_at_adv=[20,30],
-               fee_bps=2, sell_fee_bps=4, slippage_bps=1)["stats"]
+p = [[100, 100], [101, 99], [102, 98], [100, 98]]
+targets = [[0.4, -0.3]] * len(p)
+stats = replay(
+    p,
+    targets,
+    lag=1,
+    adv=[10, 5],
+    impact_bps_at_adv=[20, 30],
+    fee_bps=2,
+    sell_fee_bps=4,
+    slippage_bps=1,
+)["stats"]
 print(stats["fee_cost"], stats["impact_cost"], stats["trading_cost"])
 ```
 

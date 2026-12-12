@@ -1,6 +1,6 @@
 # CLI and MCP reference
 
-[한국어](tools.ko.md) · [Setup](contest.en.md) · [All 23 argument objects](../examples/calls.json) · [Implementation](../apthq/tools.py)
+[한국어](tools.ko.md) · [Setup](contest.en.md) · [All 53 argument objects](../examples/calls.json) · [Implementation](../apthq/tools.py)
 
 ## Try one request
 
@@ -20,6 +20,8 @@ python3 -m apthq call experiment @examples/experiment.json --csv examples/market
 Use an ascending sequence of finite positive closes or a time × asset matrix. Inline arrays work without CSV. Supply one UTF-8 CSV with unique numeric column names, for example `time,close,peer` followed by `0,100,102`. The optional first `time`, `date` or `timestamp` column must increase strictly as numbers or lexicographically ordered strings. Use fixed-width ISO dates in one timezone. With no time column the supplied order is authoritative. Align and check spacing yourself. Invalid rows fail the whole load.
 
 `"prices":"@close"` selects a preloaded column. `"prices":"@peer,close"` builds a matrix in the selected order. No tool opens paths from a request. Only load columns the official client may use. Restart the server to load changes. Prices are preloaded at startup for convenience. Avoid inspecting reserved holdout observations during selection.
+
+The first column can also be `Gmt time` or `datetime`. For day-first dates add `--time-format '%d/%m/%Y'` alongside `--csv` at CLI or server startup. See [date parsing and variance tests](volatility.en.md).
 
 ## Tool map
 
@@ -48,11 +50,29 @@ Use an ascending sequence of finite positive closes or a time × asset matrix. I
 | `implied_vol` | Option price in place of vol to inferred annual volatility |
 | `position_size` | Stop risk to units, loss at stop and notional |
 | `kelly` | Win probability and payoff to raw fraction and clipped weight |
+| [`passive_replay`](making.en.md) · [`hedge_order`](making.en.md) | Replay resting queues, measure adverse selection, size a hedge and check residual exposure |
+| [`bayes`](probability.en.md) · [`beta_predictive`](probability.en.md) · [`game_edge`](probability.en.md) | Update discrete beliefs and beta-binomial predictions. Compare conditional fills with unconditional prices |
+| [`optimal_stopping`](stopping.en.md) · [`bayesian_stopping`](stopping.en.md) · [`calibration`](stopping.en.md) | Compare immediate and continuation payoffs, check binary probability calibration |
+| [`monte_carlo`](derivatives.en.md) · [`put_call_parity`](derivatives.en.md) · [`delta_hedge`](derivatives.en.md) | Antithetic European pricing, parity residual and discrete hedging P&L |
+| [`bond_metrics`](derivatives.en.md) · [`vasicek_discount`](derivatives.en.md) | Coupon price, DV01, duration and short-rate discount factor |
+| [`volatility_test`](volatility.en.md) | Rolling, EWMA and GARCH forecast errors plus next volatility |
+| [`arima_forecast`](autoreg.en.md) · [`ou_fit`](autoreg.en.md) · [`ou_path`](autoreg.en.md) | ARIMA levels and OU estimation, half-life and seeded paths |
+| [`technicals`](technical.en.md) · [`atr_trailing`](technical.en.md) · [`volume_filter`](technical.en.md) | Session VWAP, directional movement, pivots, trailing exits and frozen return-volume thresholds |
+| [`alpha_replay`](alpha.en.md) | Formula and market panel to scores, normalized weights, diagnostics and net replay |
+| [`factor_report`](factors.en.md) | External score matrix to rank IC, ICIR, quantile returns and persistence by horizon |
+| [`adjust_pvalues`](multiple.en.md) · [`probabilistic_sharpe`](multiple.en.md) · [`deflated_sharpe`](multiple.en.md) | Holm, Bonferroni or BH correction, PSR and DSR on per-bar returns |
+| [`null_search`](nulls.en.md) | Rerun the complete search with randomized return signs |
+| [`pbo`](overfit.en.md) | Net returns by candidate to complementary-block rank reversals |
+| [`audit`](audit.en.md) | Training trials, null search, PBO, frozen winner and stressed holdout |
+| [`trade_cost`](costs.en.md) | Signed order value and daily traded value to per-side charges, impact and cash flow |
+| [`order_ledger`](ledger.en.md) | Order events to shared cash, reservations, fills and duplicate counts |
+
+The formula language interprets [allowlisted operations](alpha.en.md) only. Keep asset order and `options.lag` consistent when comparing diagnostics with trading results. `audit` works without files. Only the CLI can save [trial records](audit.en.md) via `--history runs/audit.jsonl`. See `python3 -m apthq list NAME` and each guide for per-tool limits.
 
 See [signals](signals.en.md), [research](research.en.md), [portfolio](portfolio.en.md) and [calculators](calculators.en.md) for definitions. Strategy parameters go beside `name`, as in `{"name":"momentum","window":8}`. Replay controls go inside `options`. No tool takes code, commands, URLs or arbitrary file names for execution.
 
 ## Limits and validation
 
-The JSON interface bounds vectors at 50,000 observations, matrices and CSV files at 32 assets and 200,000 cells, depth and event arrays at 2,048 entries each, grids at 64 candidates and walk-forward at 32 folds. Keep rows × folds × candidates ≤ 1,000,000 and explicit bootstrap draws × rows ≤ 10,000,000. Prefer smaller grids and the direct library for heavy local work. Stdio frames are single-line UTF-8 JSON-RPC up to 2 MiB per incoming line. The server processes calls serially. Its tools-only [MCP implementation](https://modelcontextprotocol.io/specification/2025-11-25/server/tools) negotiates revisions 2024-11-05, 2025-03-26, 2025-06-18 and 2025-11-25. Recent clients get both structured objects and JSON text.
+The JSON interface bounds vectors at 50,000 observations, matrices and CSV files at 32 assets and 200,000 cells, depth snapshots at 2,048, passive events at 10,000 and ledger events at 1,024, grids at 64 candidates and walk-forward at 32 folds. Keep rows × folds × candidates ≤ 1,000,000 and explicit bootstrap draws × rows ≤ 10,000,000. Prefer smaller grids and the direct library for heavy local work. Stdio frames are single-line UTF-8 JSON-RPC up to 2 MiB per incoming line. The server processes calls serially. Its tools-only [MCP implementation](https://modelcontextprotocol.io/specification/2025-11-25/server/tools) negotiates revisions 2024-11-05, 2025-03-26, 2025-06-18 and 2025-11-25. Recent clients get both structured objects and JSON text.
 
 `python3 -m unittest discover -s tests` exercises the CLI, independent bundles, every sample call, protocol errors, causality and math. For a separate interoperability check **before** the contest, in a disposable Python 3.11 environment with the official client installed, run `python3 tests/sdk_smoke.py`. Tested with `mcp==1.30.0` and `jsonschema==4.26.0`. Those are optional test dependencies. The server starts under `-I -S` without those packages.

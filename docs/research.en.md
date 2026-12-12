@@ -15,7 +15,7 @@ from apthq.research import grid, compare, walk_forward
 from apthq.tools import read_csv
 
 p = read_csv("examples/market.csv")["close"]
-candidates = grid("momentum", window=[6, 12, 24], threshold=[0, .003])
+candidates = grid("momentum", window=[6, 12, 24], threshold=[0, 0.003])
 costs = {"fee_bps": 2, "slippage_bps": 1, "lag": 1}
 print(compare(p[:81], candidates, **costs)[0])
 out = walk_forward(p, 80, 24, candidates, gap=4, **costs)

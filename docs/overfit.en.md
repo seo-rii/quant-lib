@@ -7,12 +7,12 @@ Use `pbo(changes, blocks=8, objective="utility")` to check for selection overfit
 ```python
 from apthq.overfit import pbo
 
-changes = [[.10, -.10, 0], [-.10, .10, 0]]
+changes = [[0.10, -0.10, 0], [-0.10, 0.10, 0]]
 out = pbo(changes, blocks=2)
 assert out["pbo"] == 1
 assert out["selection_counts"] == [1, 1, 0]
 assert out["constant_columns"] == [2]
-assert out["mean_oos_percentile"] == .25
+assert out["mean_oos_percentile"] == 0.25
 ```
 
 Here the first strategy wins the first period, the second wins the second, and sitting out earns zero. Whichever period you use to pick a winner, that winner finishes last in the other period. The lowest rank among three candidates gives a percentile of 1/4. These two periods illustrate the calculation only.

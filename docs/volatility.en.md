@@ -11,8 +11,8 @@ result = volatility_test(p, train=100)
 assert result["test"] == 80
 print(result["scores"])
 x = returns(p, log=True)
-print(ewma_variance(x, initial=.0001)[-1])
-print(garch_variance(x, initial=.0001, omega=.000005)[-1])
+print(ewma_variance(x, initial=0.0001)[-1])
+print(garch_variance(x, initial=0.0001, omega=0.000005)[-1])
 ```
 
 Each variance path at index t incorporates residual x[t] and forecasts t+1. Supply a nonnegative prior variance. EWMA uses decay × previous variance + (1−decay) × squared residual. [GARCH(1,1)](https://arch.readthedocs.io/en/stable/univariate/univariate_volatility_modeling.html) adds a positive constant to alpha × squared residual + beta × previous variance. This implementation requires nonnegative coefficients summing to less than one. Local pre-event references include Quant chapter 2 and Udemy 2567312 lessons 77 and 94.

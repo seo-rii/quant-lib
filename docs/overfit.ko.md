@@ -7,12 +7,12 @@
 ```python
 from apthq.overfit import pbo
 
-changes = [[.10, -.10, 0], [-.10, .10, 0]]
+changes = [[0.10, -0.10, 0], [-0.10, 0.10, 0]]
 out = pbo(changes, blocks=2)
 assert out["pbo"] == 1
 assert out["selection_counts"] == [1, 1, 0]
 assert out["constant_columns"] == [2]
-assert out["mean_oos_percentile"] == .25
+assert out["mean_oos_percentile"] == 0.25
 ```
 
 첫 구간에는 첫 전략이, 둘째 구간에는 둘째 전략이 이깁니다. 세 번째 후보는 거래를 쉬며 수익률이 0입니다. 어느 구간에서 1위를 골라도 다른 구간에서는 꼴찌입니다. 후보가 세 개라 꼴찌의 순위 비율은 1/4입니다. 두 구간은 계산 방식을 보여 주는 예시입니다.

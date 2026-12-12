@@ -1,6 +1,6 @@
 # CLI와 MCP 도구 목록
 
-[English](tools.en.md) · [환경 설정](contest.ko.md) · [23개 도구 입력 예제](../examples/calls.json) · [구현](../apthq/tools.py)
+[English](tools.en.md) · [환경 설정](contest.ko.md) · [53개 도구 입력 예제](../examples/calls.json) · [구현](../apthq/tools.py)
 
 ## 직접 호출하기
 
@@ -20,6 +20,8 @@ python3 -m apthq call experiment @examples/experiment.json --csv examples/market
 시간순 양의 유한한 종가 배열이나 시간 × 자산 행렬을 넣습니다. 배열은 CSV 없이도 쓸 수 있습니다. CSV는 UTF-8 파일 하나로, 수치 열의 이름은 서로 달라야 합니다. 첫 줄에 `time,close,peer`, 다음 줄에 `0,100,102`처럼 씁니다. 첫 열이 `time`·`date`·`timestamp`라면 숫자 또는 사전순 문자열로 엄격히 증가해야 합니다. 날짜는 시간대와 길이를 통일한 ISO 형식을 권합니다. 시간 열이 없으면 입력 순서를 따릅니다. 시각 정렬과 간격은 직접 확인합니다. 잘못된 행이 있으면 전체 로드를 중단합니다.
 
 `"prices":"@close"`는 시작할 때 읽어 둔 열 하나를, `"prices":"@peer,close"`는 지정 순서로 조립한 행렬을 뜻합니다. 도구 요청으로 경로를 열지 않습니다. 공식 클라이언트에서 다뤄도 되는 열만 준비하세요. CSV가 바뀌면 서버를 다시 시작합니다. 전체 파일을 미리 읽으므로 선택 단계에서 따로 남긴 최종 검증 구간을 열람하지 않도록 주의하세요.
+
+첫 열이 `Gmt time`이나 `datetime`인 파일도 읽습니다. 일·월·연도 순서라면 CLI 또는 MCP 시작 시 `--csv`와 함께 `--time-format '%d/%m/%Y'`를 추가하세요. [시간 형식과 변동성 검증](volatility.ko.md)을 참고하세요.
 
 ## 기능별 입출력
 
@@ -48,11 +50,29 @@ python3 -m apthq call experiment @examples/experiment.json --csv examples/market
 | `implied_vol` | 변동성 대신 옵션 가격을 넣어 연 내재변동성 추정 |
 | `position_size` | 손절 기준 위험 예산으로 수량·예상 손실·명목금액 계산 |
 | `kelly` | 승률과 손익비로 원래 비중과 제한 적용 비중 계산 |
+| [`passive_replay`](making.ko.md) · [`hedge_order`](making.ko.md) | 대기열과 역선택을 재현하고 헤지 수량과 잔여 노출 계산 |
+| [`bayes`](probability.ko.md) · [`beta_predictive`](probability.ko.md) · [`game_edge`](probability.ko.md) | 이산 사후확률·베타이항 예측과 체결 조건부 기대손익 계산 |
+| [`optimal_stopping`](stopping.ko.md) · [`bayesian_stopping`](stopping.ko.md) · [`calibration`](stopping.ko.md) | 즉시 중단과 계속 진행의 가치 비교, 이진 확률 예측 보정 검사 |
+| [`monte_carlo`](derivatives.ko.md) · [`put_call_parity`](derivatives.ko.md) · [`delta_hedge`](derivatives.ko.md) | 대칭 표본을 이용한 유럽형 옵션 가격, 풋콜 패리티 오차, 이산 헤지 손익 |
+| [`bond_metrics`](derivatives.ko.md) · [`vasicek_discount`](derivatives.ko.md) | 이표채 가격·DV01·듀레이션과 단기금리 기반 할인계수 계산 |
+| [`volatility_test`](volatility.ko.md) | 이동 분산·EWMA·GARCH 예측 오차와 다음 구간 변동성 비교 |
+| [`arima_forecast`](autoreg.ko.md) · [`ou_fit`](autoreg.ko.md) · [`ou_path`](autoreg.ko.md) | ARIMA 수준 예측, OU 모수·반감기와 시드 기반 모의 경로 |
+| [`technicals`](technical.ko.md) · [`atr_trailing`](technical.ko.md) · [`volume_filter`](technical.ko.md) | 세션 VWAP·방향성·확정 피벗·추적 청산·학습 구간에서 고정한 가격 및 거래량 기준 |
+| [`alpha_replay`](alpha.ko.md) | 수식과 가격 행렬로 점수·목표 비중·팩터 진단과 비용 차감 성과 계산 |
+| [`factor_report`](factors.ko.md) | 외부 점수 행렬로 기간별 Rank IC·ICIR·분위 수익률·지속성 측정 |
+| [`adjust_pvalues`](multiple.ko.md) · [`probabilistic_sharpe`](multiple.ko.md) · [`deflated_sharpe`](multiple.ko.md) | Holm·Bonferroni·BH 다중검정 보정과 구간 단위 PSR·DSR 계산 |
+| [`null_search`](nulls.ko.md) | 수익률 부호를 무작위로 바꿔 전체 후보 탐색 반복 |
+| [`pbo`](overfit.ko.md) | 후보별 순수익률로 상보 구간 분할 후 순위 하락 빈도 평가 |
+| [`audit`](audit.ko.md) | 학습 후보 이력, 무신호 실험, 과적합 확률, 선택 고정 후 마지막 구간의 비용·지연 검증 |
+| [`trade_cost`](costs.ko.md) | 주문 금액·일평균 거래대금으로 매수·매도별 비용·시장 충격·현금 흐름 계산 |
+| [`order_ledger`](ledger.ko.md) | 주문 이벤트로 공유 현금·예약 수량·체결·중복 처리 내역 확인 |
+
+수식은 [허용 연산](alpha.ko.md)만 해석합니다. 순위 진단과 매매 손익을 비교할 때 `options.lag`와 종목 순서를 맞추세요. `audit`는 별도 입력 파일 없이도 쓸 수 있습니다. CLI에서만 `--history runs/audit.jsonl`로 [기록](audit.ko.md)을 선택합니다. 도구별 한도는 `python3 -m apthq list 도구명`과 각 문서를 확인하세요.
 
 세부 정의는 [신호](signals.ko.md), [실험](research.ko.md), [다자산](portfolio.ko.md), [계산기](calculators.ko.md)에 있습니다. 전략 인자는 `{"name":"momentum","window":8}`처럼 `name` 옆에, 체결 조건은 `options` 안에 넣습니다. 어떤 도구도 실행할 코드·명령·URL·임의의 파일명을 받지 않습니다.
 
 ## 한도와 검증
 
-JSON 인터페이스에서 벡터는 최대 50,000개, 행렬·CSV는 자산 32개와 수치 200,000개, 호가 깊이·이벤트 배열은 각각 2,048개, 후보는 64개, 순차 검증 구간은 32개까지입니다. 행 × 구간 × 후보는 1,000,000 이하, 직접 호출한 부트스트랩의 반복 수 × 행은 10,000,000 이하여야 합니다. 큰 실험은 후보를 줄이거나 Python 라이브러리를 직접 쓰세요. stdio 서버는 UTF-8 JSON-RPC를 입력 한 줄당 2 MiB까지 받고 한 번에 하나씩 처리합니다. [MCP 도구 규격](https://modelcontextprotocol.io/specification/2025-11-25/server/tools) 중 2024-11-05, 2025-03-26, 2025-06-18, 2025-11-25 버전을 협상합니다. 최근 클라이언트에는 구조화 객체와 JSON 텍스트를 함께 반환합니다.
+JSON 인터페이스에서 벡터는 최대 50,000개, 행렬·CSV는 자산 32개와 수치 200,000개, 호가 스냅샷은 2,048개, 대기열 이벤트는 10,000개, 주문 원장 이벤트는 1,024개, 후보는 64개, 순차 검증 구간은 32개까지입니다. 행 × 구간 × 후보는 1,000,000 이하, 직접 호출한 부트스트랩의 반복 수 × 행은 10,000,000 이하여야 합니다. 큰 실험은 후보를 줄이거나 Python 라이브러리를 직접 쓰세요. stdio 서버는 UTF-8 JSON-RPC를 입력 한 줄당 2 MiB까지 받고 한 번에 하나씩 처리합니다. [MCP 도구 규격](https://modelcontextprotocol.io/specification/2025-11-25/server/tools) 중 2024-11-05, 2025-03-26, 2025-06-18, 2025-11-25 버전을 협상합니다. 최근 클라이언트에는 구조화 객체와 JSON 텍스트를 함께 반환합니다.
 
 `python3 -m unittest discover -s tests`로 CLI, 독립 번들, 전체 예제 호출, 프로토콜 오류, 시간 순서와 수식을 검증합니다. **대회 전** 별도 상호운용성 검사는 공식 클라이언트를 설치한 임시 Python 3.11 환경에서 `python3 tests/sdk_smoke.py`로 실행합니다. 검증에 사용한 선택 의존성은 `mcp==1.30.0`과 `jsonschema==4.26.0`입니다. 서버 자체는 이들을 불러오지 않고 `-I -S`로 동작합니다.

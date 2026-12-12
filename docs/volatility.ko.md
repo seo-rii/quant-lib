@@ -11,8 +11,8 @@ result = volatility_test(p, train=100)
 assert result["test"] == 80
 print(result["scores"])
 x = returns(p, log=True)
-print(ewma_variance(x, initial=.0001)[-1])
-print(garch_variance(x, initial=.0001, omega=.000005)[-1])
+print(ewma_variance(x, initial=0.0001)[-1])
+print(garch_variance(x, initial=0.0001, omega=0.000005)[-1])
 ```
 
 분산 배열의 t번째 값은 잔차 x[t]를 반영한 t+1의 예측입니다. 초기 분산은 0 이상이어야 합니다. EWMA는 decay × 직전 분산 + (1−decay) × 잔차 제곱을 사용합니다. [GARCH(1,1)](https://arch.readthedocs.io/en/stable/univariate/univariate_volatility_modeling.html)은 양수 상수에 alpha × 잔차 제곱과 beta × 직전 분산을 더합니다. 두 계수는 음수가 아니며 합이 1 미만이어야 합니다. 대회 전 로컬 Quant 교재 2장 및 Udemy 2567312의 77·94강을 참고했습니다.

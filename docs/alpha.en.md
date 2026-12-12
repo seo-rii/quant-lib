@@ -11,7 +11,7 @@ data = read_csv("examples/market.csv")
 prices = list(zip(data["close"], data["peer"]))
 scores = formula(prices, "-rank(ret(close,5))")
 weights = factor_weights(scores, gross=0.8)
-print(factor_report(prices, scores, [1,5], quantiles=2, lag=1)["horizons"])
+print(factor_report(prices, scores, [1, 5], quantiles=2, lag=1)["horizons"])
 print(replay(prices, weights, lag=1, fee_bps=2)["stats"])
 ```
 

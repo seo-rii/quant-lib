@@ -13,8 +13,17 @@ from apthq.audit import audit
 from apthq.research import grid
 
 prices = read_csv("examples/market.csv")["close"]
-r = audit(prices, 120, grid("breakout", window=[4,8,16]), gap=2, blocks=6,
-          samples=9, lag=1, fee_bps=2, slippage_bps=1)
+r = audit(
+    prices,
+    120,
+    grid("breakout", window=[4, 8, 16]),
+    gap=2,
+    blocks=6,
+    samples=9,
+    lag=1,
+    fee_bps=2,
+    slippage_bps=1,
+)
 assert r["holdout"]["start"] == 122 and r["selection"]["splits"] == 20
 print(r["candidate"], r["null"]["pvalue"], r["holdout"]["excess_return"])
 ```

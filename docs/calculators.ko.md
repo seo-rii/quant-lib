@@ -10,7 +10,7 @@ from apthq.execution import book_features, target_order, sweep, replay_book
 bids, asks = [[99, 6], [98, 3]], [[101, 2], [102, 3]]
 features = book_features(bids, asks, previous=[99, 3, 102, 5])
 assert features["weighted_mid"] == 100.5 and features["ofi"] == 1
-order = target_order(1000, 1000, 0, .5, 99, 101, max_units=6)
+order = target_order(1000, 1000, 0, 0.5, 99, 101, max_units=6)
 fill = sweep(asks, order["quantity"], order["limit"], fee_bps=2)
 assert fill["filled"] == 2 and fill["remaining"] == 3
 
@@ -36,11 +36,11 @@ assert ledger["position"] == 0 and ledger["cash"] == 996
 ```python
 from apthq.pricing import black_scholes, implied_vol, kelly, position_size
 
-quote = black_scholes(100, 100, 1, .05, .2)
+quote = black_scholes(100, 100, 1, 0.05, 0.2)
 assert round(quote["price"], 4) == 10.4506
-assert abs(implied_vol(quote["price"], 100, 100, 1, .05) - .2) < 1e-8
-assert position_size(10000, 100, 95, .01, lot=3, fee_bps=10)["units"] == 18
-assert round(kelly(.6, 1)["weight"], 3) == .1
+assert abs(implied_vol(quote["price"], 100, 100, 1, 0.05) - 0.2) < 1e-8
+assert position_size(10000, 100, 95, 0.01, lot=3, fee_bps=10)["units"] == 18
+assert round(kelly(0.6, 1)["weight"], 3) == 0.1
 ```
 
 [유럽형 블랙–숄즈–머튼 모형](https://formal-applied-math.github.io/formal-mathfin/m/MathFin.Models.BlackScholes.DividendsGreeks.html)은 연속복리 금리와 연속 배당수익률, 고정 변동성, 조기 행사 불가를 가정합니다. 비율은 소수, 기간은 연 단위이고 현물·행사가·잔존기간·변동성은 모두 양수입니다. `kind="call"` 또는 `"put"`을 선택합니다. 델타·감마는 현물 기준, 세타는 달력상 1년 기준입니다. 베가·로는 변동성과 금리의 절대값 1.0 변화 기준이므로 1%포인트 변화로 보려면 100으로 나눕니다. 내재변동성은 열린 범위 (1e−8, 10)에서 이분법 64회로 구합니다. 극단적인 내가격 등 경곗값과 수치상 구별할 수 없는 가격은 거부합니다.
