@@ -75,3 +75,30 @@ The example's controlled estimate is about 6.15354 with standard error 0.00262, 
 A future early-exercise simulation could estimate continuation by least-squares Monte Carlo. Train regressions backward on one set of paths, freeze the exercise rule and evaluate discounted cash flows on separate paths. Using a path's future cash flow to fit its own exercise decision introduces [look-ahead bias](https://arxiv.org/abs/1810.02071). The current Asian contract exercises only at maturity.
 
 For further study, the supplied reading list maps this material to B8, second edition, chapter 11 and sections 12.2.3, 12.3 and 19.3. Local Quant chapter 16 also discusses option bounds, volatility and hedging.
+
+## Check one European strike chain
+
+[`option_chain_checks(spot, years, rate, quotes, dividend=0, tolerance=1e-8, multiplier=1)`](../apthq/options.py) accepts 1–4,096 rows in Python. Use one observation time, currency, underlying, settlement, contract multiplier and maturity. Supply per-unit call prices, optional per-unit puts and strictly increasing positive strikes. Keep raw quotes separate. The function reports violations without sorting, deleting or repairing prices.
+
+```python
+from apthq.options import option_chain_checks
+
+quotes = [
+    {"strike": 90, "call": 18, "put": 8},
+    {"strike": 95, "call": 13, "put": 8},
+    {"strike": 105, "call": 7, "put": 12},
+]
+d = option_chain_checks(100, 1, 0, quotes)
+assert d["valid"] and d["slopes"] == [-1, -0.6]
+assert d["parity_residuals"] == [0, 0, 0]
+bad = [dict(quotes[0], call=15), *quotes[1:]]
+errors = option_chain_checks(100, 1, 0, bad, multiplier=100)
+assert errors["parity_residuals"][0] == -300
+assert "convexity" in [v["type"] for v in errors["violations"]]
+```
+
+Let B = exp(−rT) and F = S exp(−qT), the prepaid underlying price. At strike K, require max(0, F − KB) ≤ call ≤ F and max(0, KB − F) ≤ put ≤ KB. A matched put gives a signed cash parity residual of multiplier × (call − put − F + KB). Missing puts return `None` in that slot. Tolerance is per unit before multiplying by contract size.
+
+For increasing strikes the adjacent call slopes ΔC/ΔK must lie in [−B, 0] and be nondecreasing. Compare the center call to the linearly interpolated outer prices to measure convexity error in price units. The valid example has gaps of 5 and 10. Its unscaled second difference is −1, yet its slopes increase. Decreasing the first call to 15 makes the adjacent slopes −0.4 and −0.6 and violates convexity. Each violation records its type, zero-based row index, strike and excess in price and cash units. For pairs the index is the right endpoint, for triples it is the middle row.
+
+These local tests flag inconsistencies in a chosen price series. If the inputs are mids, separately check whether a consistent set of prices exists **inside the bid–ask intervals**. Assess executable legs using asks for purchases and bids for sales, plus depth, fees, financing and settlement. A midpoint violation alone cannot establish an executable arbitrage. See [Gerhold and Gülüm on bid–ask consistency](https://arxiv.org/abs/1608.05585) and [irregular-grid tests](../tests/test_chain.py).

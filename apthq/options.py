@@ -220,3 +220,90 @@ def asian_option(
         "positive_pairs": positive,
         "ci95": [price - 1.96 * se, price + 1.96 * se] if se else None,
     }
+
+
+def option_chain_checks(
+    spot, years, rate, quotes, dividend=0.0, tolerance=1e-8, multiplier=1.0
+):
+    """Local checks on unadjusted, sorted European call prices at one maturity.
+
+    Tolerance is in quoted per-unit prices. Premium residuals multiply by
+    contract size. Spreads and trade feasibility need separate analysis.
+    See Gerhold & Gülüm, https://arxiv.org/abs/1608.05585 .
+    """
+    if not isinstance(quotes, (tuple, list)) or not 1 <= len(quotes) <= 4096:
+        raise ValueError("supply 1..4096 strike rows")
+    _numbers([rate, dividend, tolerance])
+    if min(_numbers([spot, years, multiplier])) <= 0 or tolerance < 0:
+        raise ValueError("positive spot, tenor and multiplier, nonnegative tolerance required")
+    try:
+        discount = math.exp(-rate * years)
+        prepaid = spot * math.exp(-dividend * years)
+    except OverflowError as exc:
+        raise ValueError("discounting exceeds numerical range") from exc
+    if min(_numbers([discount, prepaid])) <= 0:
+        raise ValueError("discounting underflow")
+    violations, slopes, parity = [], [], []
+
+    def report(kind, index, difference):
+        if difference > tolerance:
+            violations.append(
+                {
+                    "type": kind,
+                    "index": index,
+                    "strike": quotes[index]["strike"],
+                    "excess": difference,
+                    "cash_excess": difference * multiplier,
+                }
+            )
+
+    previous = 0.0
+    for i, row in enumerate(quotes):
+        if not isinstance(row, dict) or row.keys() - {"strike", "call", "put"}:
+            raise ValueError("expected strike, call and optional put")
+        k, c = _numbers([row.get("strike"), row.get("call")])
+        if k <= previous:
+            raise ValueError("need strictly increasing positive strikes")
+        pv = k * discount
+        forward_value = prepaid - pv
+        report("call_bounds", i, max(max(0.0, forward_value) - c, c - prepaid))
+        if "put" in row:
+            p = _numbers([row["put"]])[0]
+            report("put_bounds", i, max(max(0.0, -forward_value) - p, p - pv))
+            error = c - p - forward_value
+            report("parity", i, abs(error))
+            parity.append(error * multiplier)
+        else:
+            parity.append(None)
+        if i:
+            width = k - previous
+            move = c - quotes[i - 1]["call"]
+            report("increasing_call", i, move)
+            report("vertical_bound", i, -move - discount * width)
+            slopes.append(move / width)
+        if i >= 2:
+            # Right and left gap weights are essential on irregular strike grids.
+            left = quotes[i - 2]
+            alpha = (previous - left["strike"]) / (k - left["strike"])
+            chord = (1 - alpha) * left["call"] + alpha * c
+            report("convexity", i - 1, quotes[i - 1]["call"] - chord)
+        previous = k
+    _numbers(
+        [
+            discount,
+            prepaid,
+            *slopes,
+            *(v for v in parity if v is not None),
+            *(v["cash_excess"] for v in violations),
+        ]
+    )
+    return {
+        "valid": not violations,
+        "violations": violations,
+        "slopes": slopes,
+        "discount": discount,
+        "prepaid_spot": prepaid,
+        "parity_residuals": parity,
+        "multiplier": multiplier,
+        "tolerance": tolerance,
+    }
