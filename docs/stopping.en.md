@@ -34,4 +34,4 @@ Each nonempty equal-width bin gives its zero-based index, count, mean probabilit
 
 ## Local references
 
-Original implementation informed by local pre-event reading of `kaist/lect/docs/quant/14_probability_and_market_games.md` sections 3, 4 and 6 on posterior prediction, scoring and stopping, and archived Udemy *Bayesian Statistics* course 3247064 notes on Beta-binomial updating. The numerical rules and draw game above specify this toolkit's assumptions.
+This implementation draws on the local notes in `kaist/lect/docs/quant/14_probability_and_market_games.md` sections 3, 4 and 6 on posterior prediction, scoring and stopping, and archived Udemy *Bayesian Statistics* course 3247064 notes on Beta-binomial updating. The numerical rules and draw game above specify this toolkit's assumptions.

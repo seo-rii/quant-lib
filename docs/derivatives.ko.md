@@ -37,4 +37,4 @@ print(vasicek_discount(0.03, 5, 0.3, 0.05, 0.01)["discount"])
 
 ### 개념 출처
 
-대회 준비 단계에서 로컬 Udemy 자막과 학습 노트를 참고했습니다. *Financial Derivatives: A Quantitative Finance View* (1913642, 110·126강)에서 패리티와 델타 재조정을, *Quantitative Finance & Algorithmic Trading in Python* (1350350, 92~94·109~113강)에서 몬테카를로 가격과 바시체크 할인을, *Fixed Income Analytics: Pricing and Risk Management* (3613634, 58·62·71강)에서 금리 민감도를 참고했습니다. 대칭 난수의 쌍별 표준오차와 금리 적분은 별도로 구현했습니다. [바시체크 가격 공식](https://formal-applied-math.github.io/formal-mathfin/m/MathFin.Models.Rates.VasicekBondPrice.html)으로 교차 확인했습니다.
+로컬 Udemy 자막과 학습 노트를 참고했습니다. *Financial Derivatives: A Quantitative Finance View* (1913642, 110·126강)에서 패리티와 델타 재조정을, *Quantitative Finance & Algorithmic Trading in Python* (1350350, 92~94·109~113강)에서 몬테카를로 가격과 바시체크 할인을, *Fixed Income Analytics: Pricing and Risk Management* (3613634, 58·62·71강)에서 금리 민감도를 참고했습니다. 대칭 난수의 쌍별 표준오차와 금리 적분은 별도로 구현했습니다. [바시체크 가격 공식](https://formal-applied-math.github.io/formal-mathfin/m/MathFin.Models.Rates.VasicekBondPrice.html)으로 교차 확인했습니다.

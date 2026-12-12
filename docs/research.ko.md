@@ -23,7 +23,7 @@ assert len(out["returns"]) == 96
 print(out["stats"]["total_return"])
 ```
 
-직접 만든 신호는 가격마다 목표 비중 하나씩 `backtest(prices, targets, **options)`에 넣습니다. 다자산은 `replay`에 행렬을 전달합니다. 뒷부분 가격을 바꿨을 때 그 이전 신호가 유지되는지 확인하세요. 백테스트가 정확해도 전략 내부에서 미래를 본 오류는 사라지지 않습니다. 문제의 채점식이 다르면 매 학습 구간에 실제 목적함수를 적용해 후보를 고정한 뒤 시간순으로 검증하세요.
+직접 만든 신호는 가격마다 목표 비중 하나씩 `backtest(prices, targets, **options)`에 넣습니다. 다자산은 `replay`에 행렬을 전달합니다. 뒷부분 가격을 바꿨을 때 그 이전 신호가 유지되는지 확인하세요. 백테스트가 정확해도 전략 내부에서 미래를 본 오류는 사라지지 않습니다. 평가 기준이 다르면 매 학습 구간에 실제 목적함수를 적용해 후보를 고정한 뒤 시간순으로 검증하세요.
 
 ## 한 구간의 계산
 
@@ -34,7 +34,7 @@ print(out["stats"]["total_return"])
 3. 종목별 다음 가격을 현재 가격으로 나눈 Rᵢ에 대해 평가액 비중 hᵢ = wᵢRᵢ입니다. 기본 `liquidate=True`에서는 마지막 구간 u에 Σ|h|를 더합니다. 기본 대칭 비용 모델의 수익률은 Σ(h−w)에서 u × (fee_bps + slippage_bps)/10,000과 Σmax(−w,0) × borrow_bps/10,000을 뺀 값입니다. 대차 비용은 **구간당** 적용합니다. 세 비용의 기본값은 0입니다.
 4. 순자산에 1+수익률을 곱합니다. h를 같은 값으로 나누면 다음 구간 v가 됩니다. 손실이 100%에 이르면 거래를 중단하고 순자산을 0으로 고정하며 `bankrupt_at`에 시점을 남깁니다. `trading_cost`·`borrow_cost`는 초기 순자산 단위로 누적한 금액입니다. `trade_bars`는 청산을 포함해 회전율이 1e−12를 넘는 구간 수입니다.
 
-10에 비중 1로 진입해 11에 청산하고 편도 비용이 100bp라면 총수익 10%에서 진입 1%, 청산 1.1%가 빠져 최종 자산이 1.079입니다. [매수·매도별 수수료와 시장 충격](costs.ko.md)을 지정하면 주문별로 계산합니다. 기본 모델은 소수 수량, 선형 비용, 무이자 현금, 무제한 유동성과 구간 내 반대매매 없음에 기반합니다. 정수 수량은 [호가 재생](calculators.ko.md)을 쓰고 실제 문제에서는 공식 시뮬레이터에 맞추세요.
+10에 비중 1로 진입해 11에 청산하고 편도 비용이 100bp라면 총수익 10%에서 진입 1%, 청산 1.1%가 빠져 최종 자산이 1.079입니다. [매수·매도별 수수료와 시장 충격](costs.ko.md)을 지정하면 주문별로 계산합니다. 기본 모델은 소수 수량, 선형 비용, 무이자 현금, 무제한 유동성과 구간 내 반대매매 없음에 기반합니다. 정수 수량은 [호가 재생](calculators.ko.md)을 쓰세요. 체결, 비용과 지연에 대한 가정이 사용 중인 주문 집행 모형과 맞는지 확인하세요.
 
 ## 후보 선택과 검증
 
@@ -51,4 +51,4 @@ print(out["stats"]["total_return"])
 
 ### 참고한 자료
 
-[시계열 분할 안내](https://scikit-learn.org/stable/modules/generated/sklearn.model_selection.TimeSeriesSplit.html)에서 확장 학습 구간과 간격을, [Bailey 등의 연구](https://doi.org/10.2139/ssrn.2811989)에서 반복적인 후보 선택의 함정을 참고했습니다. [Lo의 연구](https://rpc.cfainstitute.org/research/financial-analysts-journal/2002/the-statistics-of-sharpe-ratios)는 자기상관이 있을 때 샤프 비율의 제곱근 환산이 왜곡될 수 있음을 설명합니다. [arch 안내서](https://bashtage.github.io/arch/doc/bootstrap/timeseries-bootstraps.html)는 원형 블록 추출을 설명합니다. 대회 전에 웹에서 열람해 표준 라이브러리로 직접 구현했습니다.
+[시계열 분할 안내](https://scikit-learn.org/stable/modules/generated/sklearn.model_selection.TimeSeriesSplit.html)에서 확장 학습 구간과 간격을, [Bailey 등의 연구](https://doi.org/10.2139/ssrn.2811989)에서 반복적인 후보 선택의 함정을 참고했습니다. [Lo의 연구](https://rpc.cfainstitute.org/research/financial-analysts-journal/2002/the-statistics-of-sharpe-ratios)는 자기상관이 있을 때 샤프 비율의 제곱근 환산이 왜곡될 수 있음을 설명합니다. [arch 안내서](https://bashtage.github.io/arch/doc/bootstrap/timeseries-bootstraps.html)는 원형 블록 추출을 설명합니다. 이 자료들을 웹에서 열람해 표준 라이브러리로 직접 구현했습니다.

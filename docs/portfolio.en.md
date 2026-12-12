@@ -67,9 +67,9 @@ Each function returns T rows with zero weights during warm-up. Use only columns 
 - `scale_to_risk(weights, cov, target, periods=1, gross=1.0, cap=1.0)` uses one common multiplier to preserve ratios. Use decimal `target` over the specified number of periods. Limits may bind before the target is reached. Zero estimated risk returns all cash.
 - `rebalance(current, target, band=0.0, turnover_limit=2.0)` takes drifted current weights. If the largest absolute gap is within the band, do nothing. Otherwise move along the full vector until Σ|Δwᵢ| reaches the limit or the target is attained. It returns post-trade weights. Check hard constraints again if the starting point violates them. The separate `replay` band measures total absolute turnover.
 
-## Preparation references
+## References
 
-Read online during pre-event preparation. The implementations are independent adaptations.
+These independent implementations draw on the following online sources.
 
 - [Markowitz, Portfolio Selection](https://doi.org/10.1111/j.1540-6261.1952.tb01525.x) motivates minimizing portfolio variance.
 - [Ledoit and Wolf, Honey, I Shrunk the Sample Covariance Matrix](https://ledoit.net/honey.pdf) discusses estimation noise. This toolkit uses a user-set diagonal shrinkage strength.

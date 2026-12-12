@@ -2,7 +2,7 @@
 
 [한국어](cpp.ko.md) · [Header](../cpp/apthq.hpp) · [Example](../cpp/example.cpp) · [Tests](../cpp/test.cpp)
 
-Use one object per instrument and feed observations in chronological order. All functions are local and use only the C++17 standard library. Check the problem's language list, size limit, numeric precision, trading constraints and I/O before adapting the example. See the [APTH environment](https://apth.kr/environment#languages) and [rules](https://apth.kr/rules#workspace). Keep the header's provenance comments and describe how you accessed the code and any material sources you actually used.
+Use one object per instrument and feed observations in chronological order. All functions are local and use only the C++17 standard library. Before connecting a data feed, check the price units, numeric precision, position limits and message format.
 
 ## Try it in the repository root
 
@@ -17,11 +17,11 @@ g++ -O2 -std=gnu++17 build/main.cpp -o build/main
 printf '10 11 12 13 12 10\n' | ./build/main
 ```
 
-The two examples print `0 0 0 1 1 -1`, one target per line. The first three prices establish a channel. At 13 the target switches long, stays long at 12, and flips short at 10. This offline stream reads until EOF. For an interactive problem follow its turn protocol and flush output as required. To bundle a different driver, use the exact line `#include "apthq.hpp"`.
+The two examples print `0 0 0 1 1 -1`, one target per line. The first three prices establish a channel. At 13 the target switches long, stays long at 12, and flips short at 10. This offline stream reads until EOF. For an interactive stream, flush each response if the sender waits for it before sending the next observation. To bundle a different driver, use the exact line `#include "apthq.hpp"`.
 
 ## Build an event loop
 
-The following six prices generate a buy decision on the fourth close. The next book can fill only five units at or below 102. The final event fills the remaining five. Replace the toy snapshots with fresh depth and the simulator's actual fill rules. Compile with `g++ -std=gnu++17 -Icpp` and your file name.
+The following six prices generate a buy decision on the fourth close. The next book can fill only five units at or below 102. The final event fills the remaining five. For a historical replay, use the depth available at each event and model how your venue fills orders. Compile with `g++ -std=gnu++17 -Icpp` and your file name.
 
 ```cpp
 #include "apthq.hpp"
@@ -47,7 +47,7 @@ int main() {
 }
 ```
 
-Each fill costs `2 × 101 + 3 × 102 = 508`, plus 0.508 at 10 basis points. The final equity includes the open position at the last close. If the problem requires liquidation, execute against the available bids and include fees.
+Each fill costs `2 × 101 + 3 × 102 = 508`, plus 0.508 at 10 basis points. The final equity includes the open position at the last close. To measure liquidation value, execute against the available bids and include fees.
 
 ## Indicator and signal contracts
 
@@ -74,7 +74,7 @@ Directional targets are −1, 0 or +1, with zero during warm-up. To blend severa
 - `Quote q({99,30},{101,10})` requires bid below ask. `bid()` and `ask()` expose the two levels. Here `spread() = 2`, `mid() = 100`, and [queue imbalance](https://arxiv.org/abs/1512.03492) `imbalance() = (30−10)/(30+10) = 0.5`. `weighted_mid() = mid + spread × imbalance / 2 = 100.5` is a top-of-book estimate.
 - `order_flow(prev, now)` gives a single [order flow imbalance](https://arxiv.org/abs/1011.6402) contribution. At unchanged prices it is the change in bid depth minus the change in ask depth. A better bid adds new size and a worse bid subtracts old size. The ask has the opposite sign. Sum over consecutive events. Sparse snapshots may miss events.
 - `target_order(current, desired, position_cap, order_cap, lot=1)` clamps the desired position to ±position_cap, then bounds the order size by order_cap and rounds toward zero by lot. Returns a signed quantity. Current position must be within the cap. Account for outstanding orders, cash and short restrictions separately.
-- `sweep(levels, quantity, limit=std::nullopt, fee_bps=0)` simulates one immediate-or-cancel order. Use increasing asks for buys (+), decreasing bids for sells (−), unique prices, and an inclusive limit. Scans all levels for validation in O(depth) for nonzero orders. The most negative 64-bit quantity is rejected. The book stays unchanged. Do not reuse depleted depth. Queue priority, cancellations, impact, latency and fee rounding require problem-specific modeling.
+- `sweep(levels, quantity, limit=std::nullopt, fee_bps=0)` simulates one immediate-or-cancel order. Use increasing asks for buys (+), decreasing bids for sells (−), unique prices, and an inclusive limit. Scans all levels for validation in O(depth) for nonzero orders. The most negative 64-bit quantity is rejected. The book stays unchanged. Do not reuse depleted depth. Queue priority, cancellations, impact, latency and fee rounding depend on the venue and must be modeled separately.
 - `Fill` records signed `quantity`, absolute `notional` and `fee`. `vwap()` returns zero for an empty fill. `cash_change()` includes fees. `Ledger(cash, position=0)` exposes `apply(fill)`, `position()`, `cash()` and `equity(mark)` for a single instrument with unrestricted funding.
 - `Performance(initial)` takes positive initial equity. At each regular interval, `push(equity)` requires positive equity and returns the simple return. Track `count()`, `total_return()`, positive fractional `drawdown()` and `max_drawdown()`, and per-period sample `volatility()`. Handle insolvency in the caller. `sharpe(periods=1, rf_per_period=0)` returns an optional [Sharpe ratio](https://web.stanford.edu/~wfsharpe/art/sr/sr.htm), empty at zero volatility. The formula is (mean return − fixed benchmark per period) × √periods / sample deviation. Annualization assumes suitably uncorrelated returns and a known number of equal periods per year. With an unknown time scale leave periods at 1.
 
@@ -213,5 +213,5 @@ int main() {
 
 - `trade_cost(signed_notional, model, adv)` takes a positive buy or negative sell. For absolute notional N, the assumed impact rate is impact_bps_at_adv × √(N / ADV) in bp. Multiply each rate by N / 10000 to obtain `fee`, `slippage` and `impact`. The positive cost `total()` reduces cash on both sides, so `cash_change()` is −signed_notional − total. Here 25% of ADV gives 10 bp of impact, with costs of 25 for a buy and 35 for a sale.
 - `cash_order(request, price, free_cash, free_stock, model, adv, lot=1)` returns a signed quantity. Pass balances after reserving other open orders and a positive assumed execution price. With no impact, omit ADV or use `std::nullopt`. A binary search returns the largest feasible lot multiple within the request, with no borrowing or shorting. It takes O(log(1 + |request| / lot)) time and O(1) memory. The example's buy budget misses the full 100 units by five, and the sale has only 37 units available. Apply other position limits separately and reserve the selected order yourself.
-- This pre-trade scenario assumes a single execution. Avoid double counting if fees or price concessions already appear in the fills. Reconcile actual fills, fee rounding, minimum commissions and taxes using the problem's rules. Floating-point sizing can require a buffer at currency boundaries.
+- This pre-trade scenario assumes a single execution. Avoid double counting if fees or price concessions already appear in the fills. Reconcile actual fills, fee rounding, minimum commissions and taxes using the venue's fee schedule and applicable tax rules. Floating-point sizing can require a buffer at currency boundaries.
 - We consulted the local course chapter `kaist/lect/docs/quant/06_backtesting_and_diagnostics.md` for asymmetric fees and size-dependent impact. [Zarinelli et al.](https://arxiv.org/abs/1412.2152) found a limited range of fit for square-root impact. Stress different coefficients and participation rates before relying on this approximation.

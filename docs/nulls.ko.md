@@ -20,7 +20,7 @@ print(out["candidate"], out["observed_max"], out["exceedances"], out["pvalue"])
 
 ## 절차와 가정
 
-1. 결과를 보기 전에 전체 후보, 채점식, 비용, 지연, 시드, 반복 수를 고정합니다. 양의 가격을 시간순으로 2개 이상 넣되 **학습 구간만** 써야 합니다. 최종 검증용 미래 가격은 분리합니다.
+1. 결과를 보기 전에 전체 후보, 평가 기준, 비용, 지연, 시드, 반복 수를 고정합니다. 양의 가격을 시간순으로 2개 이상 넣되 **학습 구간만** 써야 합니다. 최종 검증용 미래 가격은 분리합니다.
 2. 주어진 가격으로 `research.compare`를 한 번 실행합니다. 기본 목적함수는 순 누적 수익률에서 최대낙폭을 뺀 `utility`입니다. `total_return`도 가능합니다. Python에서 체결 설정은 키워드 인자로 직접 전달하며 매번 같은 조건을 적용합니다.
 3. 전체 단순 수익률의 절댓값 mₜ = |Pₜ/Pₜ₋₁ − 1|을 고정합니다. 각 모의 경로는 같은 가격에서 시작하고 매 구간 독립적으로 같은 확률의 부호를 뽑아 1 ± mₜ를 곱합니다. 조건부 산술 수익률 평균은 0입니다. 변동성 군집과 무변동 구간은 보존하고 방향 예측 가능성은 제거하는 귀무가설입니다. 복리 성장률과 비용 반영 점수의 평균이 0일 필요는 없습니다.
 4. **같은 모의 경로에서 입력한 후보 전체를 다시 비교**해 최고 점수를 저장합니다. 경로는 중복 추출될 수 있습니다. `null_maxima`는 추출 순서의 최고 점수 배열이고 `null_p95`는 오름차순 누적 비율이 처음 95%가 되는 점수입니다. p값은 동점을 포함해 (exceedances+1)/(samples+1)로 계산합니다. 경로 복원 오차를 줄이기 위해 1e−14 × max(1, |observed_max|) 이내 차이는 동점으로 셉니다.
@@ -32,4 +32,4 @@ print(out["candidate"], out["observed_max"], out["exceedances"], out["pvalue"])
 
 ## 참고 자료
 
-로컬 퀀트 강의 17장의 합성 귀무모형 실험에서 전체 탐색을 반복하는 아이디어를 참고했습니다. 단일 시계열 부호 무작위화는 별도로 구현했습니다. 사전 준비 중 [Phipson과 Smyth](https://pubmed.ncbi.nlm.nih.gov/21044043/)에서 유한 표본의 p값 계산을, [SciPy 무작위화 검정 안내서](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.permutation_test.html)에서 근접한 값의 동점 처리를 참고했습니다.
+로컬 퀀트 강의 17장의 합성 귀무모형 실험에서 전체 탐색을 반복하는 아이디어를 참고했습니다. 단일 시계열 부호 무작위화는 별도로 구현했습니다. [Phipson과 Smyth](https://pubmed.ncbi.nlm.nih.gov/21044043/)에서 유한 표본의 p값 계산을, [SciPy 무작위화 검정 안내서](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.permutation_test.html)에서 근접한 값의 동점 처리를 참고했습니다.

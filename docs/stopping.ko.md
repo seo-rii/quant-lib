@@ -34,4 +34,4 @@ assert abs(scores["ece"] - 0.125) < 1e-12
 
 ## 로컬 참고 자료
 
-대회 준비 중 `kaist/lect/docs/quant/14_probability_and_market_games.md`의 3·4·6절 사후 예측·점수·정지 문제와 로컬에 보관된 Udemy *Bayesian Statistics* 3247064 강의 노트의 베타-이항 갱신을 참고해 직접 구현했습니다. 수치 처리 규칙과 시행 게임의 가정은 위의 명세를 따릅니다.
+로컬 자료 `kaist/lect/docs/quant/14_probability_and_market_games.md`의 3·4·6절 사후 예측·점수·정지 문제와 로컬에 보관된 Udemy *Bayesian Statistics* 3247064 강의 노트의 베타-이항 갱신을 참고해 직접 구현했습니다. 수치 처리 규칙과 시행 게임의 가정은 위의 명세를 따릅니다.

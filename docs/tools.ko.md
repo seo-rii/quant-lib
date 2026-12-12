@@ -1,6 +1,6 @@
 # CLI와 MCP 도구 목록
 
-[English](tools.en.md) · [환경 설정](contest.ko.md) · [53개 도구 입력 예제](../examples/calls.json) · [구현](../apthq/tools.py)
+[English](tools.en.md) · [환경 설정](../README.ko.md) · [53개 도구 입력 예제](../examples/calls.json) · [구현](../apthq/tools.py)
 
 ## 직접 호출하기
 
@@ -19,7 +19,7 @@ python3 -m apthq call experiment @examples/experiment.json --csv examples/market
 
 시간순 양의 유한한 종가 배열이나 시간 × 자산 행렬을 넣습니다. 배열은 CSV 없이도 쓸 수 있습니다. CSV는 UTF-8 파일 하나로, 수치 열의 이름은 서로 달라야 합니다. 첫 줄에 `time,close,peer`, 다음 줄에 `0,100,102`처럼 씁니다. 첫 열이 `time`·`date`·`timestamp`라면 숫자 또는 사전순 문자열로 엄격히 증가해야 합니다. 날짜는 시간대와 길이를 통일한 ISO 형식을 권합니다. 시간 열이 없으면 입력 순서를 따릅니다. 시각 정렬과 간격은 직접 확인합니다. 잘못된 행이 있으면 전체 로드를 중단합니다.
 
-`"prices":"@close"`는 시작할 때 읽어 둔 열 하나를, `"prices":"@peer,close"`는 지정 순서로 조립한 행렬을 뜻합니다. 도구 요청으로 경로를 열지 않습니다. 공식 클라이언트에서 다뤄도 되는 열만 준비하세요. CSV가 바뀌면 서버를 다시 시작합니다. 전체 파일을 미리 읽으므로 선택 단계에서 따로 남긴 최종 검증 구간을 열람하지 않도록 주의하세요.
+`"prices":"@close"`는 시작할 때 읽어 둔 열 하나를, `"prices":"@peer,close"`는 지정 순서로 조립한 행렬을 뜻합니다. 도구 요청으로 경로를 열지 않습니다. MCP 클라이언트에 제공할 열만 준비하세요. CSV가 바뀌면 서버를 다시 시작합니다. 전체 파일을 미리 읽으므로 선택 단계에서 따로 남긴 최종 검증 구간을 열람하지 않도록 주의하세요.
 
 첫 열이 `Gmt time`이나 `datetime`인 파일도 읽습니다. 일·월·연도 순서라면 CLI 또는 MCP 시작 시 `--csv`와 함께 `--time-format '%d/%m/%Y'`를 추가하세요. [시간 형식과 변동성 검증](volatility.ko.md)을 참고하세요.
 
@@ -75,4 +75,4 @@ python3 -m apthq call experiment @examples/experiment.json --csv examples/market
 
 JSON 인터페이스에서 벡터는 최대 50,000개, 행렬·CSV는 자산 32개와 수치 200,000개, 호가 스냅샷은 2,048개, 대기열 이벤트는 10,000개, 주문 원장 이벤트는 1,024개, 후보는 64개, 순차 검증 구간은 32개까지입니다. 행 × 구간 × 후보는 1,000,000 이하, 직접 호출한 부트스트랩의 반복 수 × 행은 10,000,000 이하여야 합니다. 큰 실험은 후보를 줄이거나 Python 라이브러리를 직접 쓰세요. stdio 서버는 UTF-8 JSON-RPC를 입력 한 줄당 2 MiB까지 받고 한 번에 하나씩 처리합니다. [MCP 도구 규격](https://modelcontextprotocol.io/specification/2025-11-25/server/tools) 중 2024-11-05, 2025-03-26, 2025-06-18, 2025-11-25 버전을 협상합니다. 최근 클라이언트에는 구조화 객체와 JSON 텍스트를 함께 반환합니다.
 
-`python3 -m unittest discover -s tests`로 CLI, 독립 번들, 전체 예제 호출, 프로토콜 오류, 시간 순서와 수식을 검증합니다. **대회 전** 별도 상호운용성 검사는 공식 클라이언트를 설치한 임시 Python 3.11 환경에서 `python3 tests/sdk_smoke.py`로 실행합니다. 검증에 사용한 선택 의존성은 `mcp==1.30.0`과 `jsonschema==4.26.0`입니다. 서버 자체는 이들을 불러오지 않고 `-I -S`로 동작합니다.
+`python3 -m unittest discover -s tests`로 CLI, 독립 번들, 전체 예제 호출, 프로토콜 오류, 시간 순서와 수식을 검증합니다. MCP Python SDK와의 호환성을 확인하려면 별도의 Python 3.11 환경에 테스트 의존성을 설치하고 `python3 tests/sdk_smoke.py`를 실행하세요. 검증에 사용한 선택 의존성은 `mcp==1.30.0`과 `jsonschema==4.26.0`입니다. 서버 자체는 이들을 불러오지 않고 `-I -S`로 동작합니다.

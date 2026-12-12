@@ -33,6 +33,6 @@ assert abs(ou_fit(spread, dt=2)["half_life"] - 2) < 1e-9
 
 `ou_path(start, mean, kappa, sigma, steps=100, dt=1, seed=42)` returns the initial value and 0–50,000 simulated steps. Each exact Gaussian transition has conditional mean μ + (x−μ)exp(−κdt) and variance σ²(1−exp(−2κdt))/(2κ). Use positive κ and dt, nonnegative diffusion and a local integer seed. A zero diffusion reproduces deterministic decay. Estimate the parameters again on each training prefix when using the process to model a spread.
 
-## Sources consulted before the event
+## Sources
 
 Local Udemy *Algorithmic Trading & Time Series Analysis in Python and R* course 1422920 notes, sections 15–18 and 24, and local `kaist/lect/docs/quant/02_statistics_and_timeseries.md` on AR(1) and OU. The proxy-innovation method draws on [Hannan and Rissanen (1982)](https://doi.org/10.1093/biomet/69.1.81). This is an independent standard-library implementation.

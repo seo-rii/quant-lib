@@ -57,7 +57,7 @@ assert r["pnl"] == -2
 
 ## 로컬 참고 자료
 
-구현에서는 로컬 *Quant* 15장 호가창과 시장조성의 6~8절을 인용합니다. 대회 준비 중 로컬에 보관된 Udemy Business 강좌 4292024 *Cryptocurrency Algorithmic Trading with Python and Binance*의 029·084강 지정가 주문과 취소 관련 자막, `kaist/quant/docs/08_execution_and_operations.md`의 주문 생명주기와 부분 체결 예시를 참고했습니다. 대기열 가정과 체결 후 가격 변화의 정의는 이 시뮬레이터에서 별도로 정했습니다.
+구현에서는 로컬 *Quant* 15장 호가창과 시장조성의 6~8절을 인용합니다. 로컬에 보관된 Udemy Business 강좌 4292024 *Cryptocurrency Algorithmic Trading with Python and Binance*의 029·084강 지정가 주문과 취소 관련 자막, `kaist/quant/docs/08_execution_and_operations.md`의 주문 생명주기와 부분 체결 예시를 참고했습니다. 대기열 가정과 체결 후 가격 변화의 정의는 이 시뮬레이터에서 별도로 정했습니다.
 
 ### 정수 계약 헤지
 

@@ -40,4 +40,4 @@ The default treats all trials as independent. A justified integer effective coun
 
 ## References
 
-Local quant notes, chapters 3 and 17, motivated the comparison family and experiment history. Checked [statsmodels](https://www.statsmodels.org/stable/generated/statsmodels.stats.multitest.multipletests.html) and [R p.adjust](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/p.adjust.html) for the corrections and [Bailey and López de Prado, equations 1–2](https://davidhbailey.com/dhbpapers/deflated-sharpe.pdf) for the selection benchmark during preparation.
+Local quant notes, chapters 3 and 17, motivated the comparison family and experiment history. We checked [statsmodels](https://www.statsmodels.org/stable/generated/statsmodels.stats.multitest.multipletests.html) and [R p.adjust](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/p.adjust.html) for the corrections and [Bailey and López de Prado, equations 1–2](https://davidhbailey.com/dhbpapers/deflated-sharpe.pdf) for the selection benchmark.

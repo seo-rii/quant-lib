@@ -1,6 +1,6 @@
 # CLI and MCP reference
 
-[한국어](tools.ko.md) · [Setup](contest.en.md) · [All 53 argument objects](../examples/calls.json) · [Implementation](../apthq/tools.py)
+[한국어](tools.ko.md) · [Setup](../README.md) · [All 53 argument objects](../examples/calls.json) · [Implementation](../apthq/tools.py)
 
 ## Try one request
 
@@ -19,7 +19,7 @@ python3 -m apthq call experiment @examples/experiment.json --csv examples/market
 
 Use an ascending sequence of finite positive closes or a time × asset matrix. Inline arrays work without CSV. Supply one UTF-8 CSV with unique numeric column names, for example `time,close,peer` followed by `0,100,102`. The optional first `time`, `date` or `timestamp` column must increase strictly as numbers or lexicographically ordered strings. Use fixed-width ISO dates in one timezone. With no time column the supplied order is authoritative. Align and check spacing yourself. Invalid rows fail the whole load.
 
-`"prices":"@close"` selects a preloaded column. `"prices":"@peer,close"` builds a matrix in the selected order. No tool opens paths from a request. Only load columns the official client may use. Restart the server to load changes. Prices are preloaded at startup for convenience. Avoid inspecting reserved holdout observations during selection.
+`"prices":"@close"` selects a preloaded column. `"prices":"@peer,close"` builds a matrix in the selected order. No tool opens paths from a request. Load only the columns you want to make available to the MCP client. Restart the server to load changes. Prices are preloaded at startup for convenience. Avoid inspecting reserved holdout observations during selection.
 
 The first column can also be `Gmt time` or `datetime`. For day-first dates add `--time-format '%d/%m/%Y'` alongside `--csv` at CLI or server startup. See [date parsing and variance tests](volatility.en.md).
 
@@ -75,4 +75,4 @@ See [signals](signals.en.md), [research](research.en.md), [portfolio](portfolio.
 
 The JSON interface bounds vectors at 50,000 observations, matrices and CSV files at 32 assets and 200,000 cells, depth snapshots at 2,048, passive events at 10,000 and ledger events at 1,024, grids at 64 candidates and walk-forward at 32 folds. Keep rows × folds × candidates ≤ 1,000,000 and explicit bootstrap draws × rows ≤ 10,000,000. Prefer smaller grids and the direct library for heavy local work. Stdio frames are single-line UTF-8 JSON-RPC up to 2 MiB per incoming line. The server processes calls serially. Its tools-only [MCP implementation](https://modelcontextprotocol.io/specification/2025-11-25/server/tools) negotiates revisions 2024-11-05, 2025-03-26, 2025-06-18 and 2025-11-25. Recent clients get both structured objects and JSON text.
 
-`python3 -m unittest discover -s tests` exercises the CLI, independent bundles, every sample call, protocol errors, causality and math. For a separate interoperability check **before** the contest, in a disposable Python 3.11 environment with the official client installed, run `python3 tests/sdk_smoke.py`. Tested with `mcp==1.30.0` and `jsonschema==4.26.0`. Those are optional test dependencies. The server starts under `-I -S` without those packages.
+`python3 -m unittest discover -s tests` exercises the CLI, independent bundles, every sample call, protocol errors, causality and math. To check interoperability with the MCP Python SDK, install the test dependencies in a separate Python 3.11 environment and run `python3 tests/sdk_smoke.py`. Tested with `mcp==1.30.0` and `jsonschema==4.26.0`. Those are optional test dependencies. The server starts under `-I -S` without those packages.

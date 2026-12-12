@@ -45,4 +45,4 @@ Allow 2–50,000 rows, at least two assets, up to 200,000 cells per matrix, 1–
 
 ## Sources
 
-Pre-event reading of local `kaist/lect/docs/quant/04_factor_research.md` on signal decay and timing and `06_backtesting_and_diagnostics.md` on IC, ICIR and spread. The public [Alphalens performance reference](https://alphalens.ml4trading.io/api-reference.html#module-alphalens.performance) also describes rank IC and factor autocorrelation. Fractional tie handling and the half-life filter above specify this implementation.
+The local notes `kaist/lect/docs/quant/04_factor_research.md` cover signal decay and timing. The companion chapter `06_backtesting_and_diagnostics.md` covers IC, ICIR and spread. The public [Alphalens performance reference](https://alphalens.ml4trading.io/api-reference.html#module-alphalens.performance) also describes rank IC and factor autocorrelation. Fractional tie handling and the half-life filter above specify this implementation.

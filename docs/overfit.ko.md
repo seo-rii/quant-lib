@@ -41,4 +41,4 @@ assert out["mean_oos_percentile"] == 0.25
 
 ## 참고 자료
 
-분할과 순위 계산은 Bailey, Borwein, López de Prado, Zhu의 [The Probability of Backtest Overfitting](https://www.davidhbailey.com/dhbpapers/backtest-prob.pdf)을 참고했습니다. 효용 점수와 동점 중립 처리는 이 구현에서 정한 방식입니다. 대회 전 로컬 자료인 `kaist/lect/docs/quant/03_validation_and_leakage.md`의 PBO 절과 `17_systematic_research_engineering.md`의 실험 이력 기록 지침도 참고했습니다.
+분할과 순위 계산은 Bailey, Borwein, López de Prado, Zhu의 [The Probability of Backtest Overfitting](https://www.davidhbailey.com/dhbpapers/backtest-prob.pdf)을 참고했습니다. 효용 점수와 동점 중립 처리는 이 구현에서 정한 방식입니다. 로컬 자료인 `kaist/lect/docs/quant/03_validation_and_leakage.md`의 PBO 절과 `17_systematic_research_engineering.md`의 실험 이력 기록 지침도 참고했습니다.

@@ -33,6 +33,6 @@ assert abs(ou_fit(spread, dt=2)["half_life"] - 2) < 1e-9
 
 `ou_path(start, mean, kappa, sigma, steps=100, dt=1, seed=42)`는 시작값과 이후 0~50,000개 모의 관측값을 반환합니다. 매 시점 정확한 가우스 전이분포의 조건부 평균은 μ + (x−μ)exp(−κdt), 분산은 σ²(1−exp(−2κdt))/(2κ)입니다. κ와 dt는 양수, 확산계수는 0 이상이고 전용 난수 생성기에 정수 시드를 사용합니다. 확산계수가 0이면 결정론적인 감쇠를 재현합니다. 스프레드 모형에 쓸 때는 각 학습 구간에서 모수를 다시 적합하세요.
 
-## 대회 전 참고 자료
+## 참고 자료
 
 로컬 Udemy *Algorithmic Trading & Time Series Analysis in Python and R* 강좌 1422920의 15~18절·24절 노트와 `kaist/lect/docs/quant/02_statistics_and_timeseries.md`의 AR(1)·OU 부분을 참고했습니다. 오차를 먼저 추정하는 방식은 [Hannan과 Rissanen의 1982년 연구](https://doi.org/10.1093/biomet/69.1.81)를 참고해 표준 라이브러리로 직접 구현했습니다.

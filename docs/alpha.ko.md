@@ -19,7 +19,7 @@ print(replay(prices, weights, lag=1, fee_bps=2)["stats"])
 python -m apthq call alpha_replay '{"prices":"@close,peer","expression":"-rank(ret(close,5))","quantiles":2,"options":{"fee_bps":2,"gross_limit":0.8}}' --csv examples/market.csv
 ```
 
-최근 5개 구간의 수익률이 낮은 자산을 선호하는 예제입니다. 자산이 둘이면 동률이 없을 때 순위 상관은 ±1뿐입니다. 예제는 연결 확인용입니다. 실제 평가에는 해당 시점에 거래할 수 있었던 종목을 더 많이 쓰고 마지막 기간은 남겨두세요. 대회 전 로컬 Quant 교재 4·17장을 읽고 설계했으며 이 수식 자체는 모수를 학습하지 않습니다.
+최근 5개 구간의 수익률이 낮은 자산을 선호하는 예제입니다. 자산이 둘이면 동률이 없을 때 순위 상관은 ±1뿐입니다. 예제는 연결 확인용입니다. 실제 평가에는 해당 시점에 거래할 수 있었던 종목을 더 많이 쓰고 마지막 기간은 남겨두세요. 로컬 Quant 교재 4·17장을 읽고 설계했으며 이 수식 자체는 모수를 학습하지 않습니다.
 
 ## 수식 문법
 

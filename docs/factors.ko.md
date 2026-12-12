@@ -45,4 +45,4 @@ assert out["horizons"]["2"]["rank_ic"] is None
 
 ## 참고 자료
 
-대회 전에 로컬 `kaist/lect/docs/quant/04_factor_research.md`의 신호 감쇠와 시점 정렬, `06_backtesting_and_diagnostics.md`의 IC·ICIR·분위 차이를 참고했습니다. 공개 [Alphalens 성과 진단 문서](https://alphalens.ml4trading.io/api-reference.html#module-alphalens.performance)에서도 순위 IC와 팩터 자기상관을 다룹니다. 동점의 비례 배분과 반감기 표시 조건은 위 명세를 따릅니다.
+로컬 `kaist/lect/docs/quant/04_factor_research.md`의 신호 감쇠와 시점 정렬, `06_backtesting_and_diagnostics.md`의 IC·ICIR·분위 차이를 참고했습니다. 공개 [Alphalens 성과 진단 문서](https://alphalens.ml4trading.io/api-reference.html#module-alphalens.performance)에서도 순위 IC와 팩터 자기상관을 다룹니다. 동점의 비례 배분과 반감기 표시 조건은 위 명세를 따릅니다.

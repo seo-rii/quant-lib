@@ -2,7 +2,7 @@
 
 [한국어](technical.ko.md) · [Source](../apthq/technical.py) · [Tests](../tests/test_technical.py)
 
-Feed aligned arrays in increasing time order with positive low ≤ close ≤ high and nonnegative volume. Outputs are decisions available **after** each bar closes. Apply the problem's execution delay. These examples use illustrative parameters.
+Feed aligned arrays in increasing time order with positive low ≤ close ≤ high and nonnegative volume. Outputs are decisions available **after** each bar closes. Allow for execution latency when turning signals into trades. These examples use illustrative parameters.
 
 ```python
 from apthq.technical import trend_filter, atr_trailing, confirmed_pivots, volume_filter
@@ -31,4 +31,4 @@ print(volume_filter(p, v, train=3))
 
 ### Sources
 
-Read locally before the event. Udemy *Algorithmic Trading Strategies in Python* (5267590, 48–49, 60, 64–65) inspired VWAP confirmation, delayed pivots and ATR exits. *Cryptocurrency Algorithmic Trading with Python and Binance* (4292024, 138, 146–147) discusses the price-volume hypothesis and a forward period where it weakened. Our rules and defaults are independent adaptations. [ChartSchool](https://chartschool.stockcharts.com/table-of-contents/technical-indicators-and-overlays/technical-indicators/average-directional-index-adx) describes Wilder's directional movement.
+In the local Udemy archive, lessons 48–49, 60 and 64–65 of *Algorithmic Trading Strategies in Python* (5267590) inspired VWAP confirmation, delayed pivots and ATR exits. *Cryptocurrency Algorithmic Trading with Python and Binance* (4292024, 138, 146–147) discusses the price-volume hypothesis and a forward period where it weakened. Our rules and defaults are independent adaptations. [ChartSchool](https://chartschool.stockcharts.com/table-of-contents/technical-indicators-and-overlays/technical-indicators/average-directional-index-adx) describes Wilder's directional movement.

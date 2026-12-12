@@ -19,7 +19,7 @@ print(replay(prices, weights, lag=1, fee_bps=2)["stats"])
 python -m apthq call alpha_replay '{"prices":"@close,peer","expression":"-rank(ret(close,5))","quantiles":2,"options":{"fee_bps":2,"gross_limit":0.8}}' --csv examples/market.csv
 ```
 
-The example favors laggards over the previous five bars. Each row ranks two assets. Two non-tied observations can only produce ±1 rank correlation, so this fixture checks plumbing. Use a broader point-in-time universe and reserve unseen periods for evaluation. Research prompt from the local Quant chapters 4 and 17, read before the event. These formulas have no fitted parameters.
+The example favors laggards over the previous five bars. Each row ranks two assets. Two non-tied observations can only produce ±1 rank correlation, so this fixture checks plumbing. Use a broader point-in-time universe and reserve unseen periods for evaluation. Local Quant chapters 4 and 17 inspired this example. These formulas have no fitted parameters.
 
 ## Formula reference
 

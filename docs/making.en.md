@@ -2,7 +2,7 @@
 
 [한국어](making.ko.md) · [Replay](../apthq/making.py) · [Tests](../tests/test_making.py) · [Quote calculation](calculators.en.md)
 
-Use `passive_replay` for a single instrument when the simulator identifies trades and external cancellations at specific prices. For aggressive orders that consume the displayed book immediately, use `replay_book`. A sequence of midpoints alone cannot tell you which orders filled.
+Use `passive_replay` for a single instrument when the data distinguish trades from external cancellations at specific prices. For aggressive orders that consume the displayed book immediately, use `replay_book`. A sequence of midpoints alone cannot tell you which orders filled.
 
 ## Work through a fill
 
@@ -57,7 +57,7 @@ At placement, current position plus all outstanding buy units must stay at or be
 
 ## Local references
 
-The implementation cites the local *Quant* chapter 15, sections 6–8 on order books and market making. Additional pre-event reading included the archived captions of Udemy Business course 4292024, *Cryptocurrency Algorithmic Trading with Python and Binance*, lessons 029 and 084 on limit orders and cancellation, and the local `kaist/quant/docs/08_execution_and_operations.md` sections on order lifecycle and partial fills. The queue assumptions and markout definitions above are explicit choices for this simulator.
+The implementation cites the local *Quant* chapter 15, sections 6–8 on order books and market making. Other sources include the archived captions of Udemy Business course 4292024, *Cryptocurrency Algorithmic Trading with Python and Binance*, lessons 029 and 084 on limit orders and cancellation, and the local `kaist/quant/docs/08_execution_and_operations.md` sections on order lifecycle and partial fills. The queue assumptions and markout definitions above are explicit choices for this simulator.
 
 ### Integer hedging
 

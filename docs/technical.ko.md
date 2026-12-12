@@ -2,7 +2,7 @@
 
 [English](technical.en.md) · [소스](../apthq/technical.py) · [테스트](../tests/test_technical.py)
 
-각 배열은 같은 시점끼리 맞춰 시간순으로 넣습니다. 0 < 저가 ≤ 종가 ≤ 고가이며 거래량은 음수가 될 수 없습니다. 결과는 각 봉이 **종료된 뒤** 알 수 있습니다. 문제의 주문 지연을 따로 적용하세요. 예제 수치는 동작 확인용입니다.
+각 배열은 같은 시점끼리 맞춰 시간순으로 넣습니다. 0 < 저가 ≤ 종가 ≤ 고가이며 거래량은 음수가 될 수 없습니다. 결과는 각 봉이 **종료된 뒤** 알 수 있습니다. 신호를 주문으로 바꿀 때는 체결 지연을 따로 반영하세요. 예제 수치는 동작 확인용입니다.
 
 ```python
 from apthq.technical import trend_filter, atr_trailing, confirmed_pivots, volume_filter
@@ -31,4 +31,4 @@ print(volume_filter(p, v, train=3))
 
 ### 출처
 
-대회 전에 로컬 자료를 열람했습니다. Udemy *Algorithmic Trading Strategies in Python* (5267590, 48~49·60·64~65강)에서 VWAP 확인, 지연된 피벗과 ATR 청산을 참고했습니다. *Cryptocurrency Algorithmic Trading with Python and Binance* (4292024, 138·146~147강)는 가격·거래량 가설과 후속 구간에서 그 효과가 약해진 사례를 다룹니다. 규칙과 기본값은 독립적으로 구성했습니다. 방향 이동량은 [ChartSchool](https://chartschool.stockcharts.com/table-of-contents/technical-indicators-and-overlays/technical-indicators/average-directional-index-adx)도 참고했습니다.
+로컬에 보관된 Udemy *Algorithmic Trading Strategies in Python* (5267590, 48~49·60·64~65강)에서 VWAP 확인, 지연된 피벗과 ATR 청산을 참고했습니다. *Cryptocurrency Algorithmic Trading with Python and Binance* (4292024, 138·146~147강)는 가격·거래량 가설과 후속 구간에서 그 효과가 약해진 사례를 다룹니다. 규칙과 기본값은 독립적으로 구성했습니다. 방향 이동량은 [ChartSchool](https://chartschool.stockcharts.com/table-of-contents/technical-indicators-and-overlays/technical-indicators/average-directional-index-adx)도 참고했습니다.

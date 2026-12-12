@@ -40,4 +40,4 @@ print(fixed["psr"], search["benchmark"], search["dsr"])
 
 ## 참고 자료
 
-로컬 퀀트 강의 3·17장에서 비교 집합과 실험 기록 원칙을 참고했습니다. 사전 준비 중 [statsmodels](https://www.statsmodels.org/stable/generated/statsmodels.stats.multitest.multipletests.html)와 [R p.adjust](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/p.adjust.html)에서 보정법을, [Bailey와 López de Prado 논문 식 1~2](https://davidhbailey.com/dhbpapers/deflated-sharpe.pdf)에서 선택 편향 기준값을 대조했습니다.
+로컬 퀀트 강의 3·17장에서 비교 집합과 실험 기록 원칙을 참고했습니다. [statsmodels](https://www.statsmodels.org/stable/generated/statsmodels.stats.multitest.multipletests.html)와 [R p.adjust](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/p.adjust.html)에서 보정법을, [Bailey와 López de Prado 논문 식 1~2](https://davidhbailey.com/dhbpapers/deflated-sharpe.pdf)에서 선택 편향 기준값을 대조했습니다.

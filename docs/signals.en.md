@@ -19,7 +19,7 @@ At offset 2 the price of 102 beats the previous two closes. With a one-bar delay
 
 Each target is the **desired signed portfolio weight** after observing close `t`. Zero means flat, −1 means fully short. Every function uses only the prefix ending at `t`. Supply finite, strictly positive closes, oldest first, with consistent spacing. Use `int` or `float`. Missing or invalid prices raise `ValueError`. Batch functions return lists aligned with the entire input. Indicators use `None` during warmup, strategies use `0.0`. An empty series returns an empty list.
 
-For a long-only simulation, clamp weights with `[max(x, 0.0) for x in w]`. To use several assets, first normalize the combined portfolio to the stated constraints. Reconcile orders with actual fills, position limits, tick size and fees in your own problem adapter.
+For a long-only simulation, clamp weights with `[max(x, 0.0) for x in w]`. To use several assets, first normalize the combined portfolio to the stated constraints. Reconcile orders with actual fills, position limits, tick size and fees in your execution model.
 
 ## Strategy reference
 
@@ -78,7 +78,7 @@ Start fresh objects for independent streams. Each `update` takes amortized O(1) 
 
 ## Design sources
 
-These are independent, simplified implementations. Public pages consulted on 2026-12-12 inform the concepts and formulas, without implying replicated returns. Preserve relevant source and access details in code comments as required by the [APTH rules](https://apth.kr/rules).
+These are independent, simplified implementations. Public pages consulted on 2026-12-12 inform the concepts and formulas, without implying replicated returns.
 
 - [Moskowitz, Ooi & Pedersen, Time series momentum](https://doi.org/10.1016/j.jfineco.2011.11.003) motivates trading the direction of an asset's own past return. Here horizons are arbitrary bars and the signal uses closes.
 - [Moreira & Muir, Volatility Managed Portfolios](https://www.nber.org/papers/w22208) motivates reducing exposure at high volatility. Our sizing uses capped inverse standard deviation.
