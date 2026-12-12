@@ -14,7 +14,7 @@ from . import __version__
 from .backtest import replay
 from .research import DEFAULT_CANDIDATES
 from .signals import STRATEGIES
-from .tools import call, descriptors
+from .tools import _resolve_columns, call, descriptors
 
 
 def _canonical(obj):
@@ -160,6 +160,7 @@ def logged_call(path, name, args, columns=None, manifest=None, timestamps=None):
         "learning_test",
         "volatility_test",
         "arima_test",
+        "probability_validation",
     }
     if name not in supported or not isinstance(args, dict):
         raise ValueError("history supports research tools only")
@@ -200,17 +201,17 @@ def logged_call(path, name, args, columns=None, manifest=None, timestamps=None):
         "label_start",
         "label_end",
         "label_available_at",
+        "probabilities",
+        "outcomes",
+        "available_at",
+        "regimes",
     }
-    hashes = {}
-    for k, r in args.items():
-        if k not in inputs:
-            continue
-        v = r
-        if isinstance(r, str) and r.startswith("@"):
-            keys = r[1:].split(",")
-            cols = [(columns or {}).get(key) for key in keys]
-            v = cols[0] if len(keys) == 1 else cols
-        hashes[k] = _fingerprint(v)
+    try:
+        resolved = _resolve_columns(name, args, columns)
+    except ValueError:
+        # Log the failed request even if no numeric input could be resolved.
+        resolved = args
+    hashes = {k: _fingerprint(v) for k, v in resolved.items() if k in inputs}
     record = {
         "trial_id": uuid.uuid4().hex,
         **meta,
@@ -226,8 +227,11 @@ def logged_call(path, name, args, columns=None, manifest=None, timestamps=None):
     }
     config = {k: v for k, v in args.items() if k not in inputs}
     try:
-        result = call(name, args, columns)
-        record.update(effective=_effective(name, config), output_sha256=_fingerprint(result))
+        result = call(name, resolved, columns)
+        effective = _effective(name, config)
+        if name == "probability_validation":
+            effective["as_of"] = result["test"]["as_of"]
+        record.update(effective=effective, output_sha256=_fingerprint(result))
     except (TypeError, ArithmeticError, ValueError, IndexError) as exc:
         reason = str(exc)[:256] if type(exc) is ValueError else type(exc).__name__
         record.update(

@@ -9,25 +9,32 @@ from . import (
     alpha,
     audit,
     autoreg,
+    data,
     derivatives,
     execution,
     factors,
     indicators,
+    inference,
+    learning,
     ledger,
     making,
     metrics,
     multiple,
     nulls,
+    options,
     overfit,
+    pairs,
     portfolio,
     pricing,
     probability,
     research,
     signals,
+    slicing,
     stopping,
     technical,
     volatility,
 )
+from .allocation import allocation_report, compare_allocations, estimate_covariance
 from .backtest import backtest, replay, trade_cost
 
 
@@ -129,6 +136,10 @@ MARKET = {
     "description": "Time by asset prices, or @A,B.",
 }
 SERIES = {"anyOf": [VECTOR, {"type": "string"}], "description": "Numeric array or @column."}
+MAYBE_NUM = {"type": ["number", "null"]}
+MAYBE_INT = {"type": ["integer", "null"]}
+GAPPED = {"anyOf": [_array(MAYBE_NUM), {"type": "string"}]}
+SCORES = {"anyOf": [_array(_array(MAYBE_NUM, 32)), {"type": "string"}]}
 SPEC = _obj({"name": _enum(*signals.STRATEGIES)}, ["name"], NUM)
 OPTIONS = _obj(
     {
@@ -426,7 +437,7 @@ _tool(
 )(pricing.black_scholes)
 _tool(
     "implied_vol",
-    "European implied annual volatility via bisection from premium.",
+    "European implied annual volatility via safeguarded Newton and bisection from premium.",
     kind=_enum("call", "put"),
 )(pricing.implied_vol)
 _tool(
@@ -448,6 +459,7 @@ PASSIVE_EVENT = _obj(
         "units": INT,
         "side": _enum("buy", "sell"),
         "ahead": INT,
+        "timestamp": NUM,
     },
     ["kind", "mid"],
 )
@@ -458,10 +470,17 @@ PASSIVE_EVENT = _obj(
     "Resting orders by price. Supply mid on every event and ahead on placement. Returns PnL and future signed markouts.",
     events=_array(PASSIVE_EVENT, 10000),
     inventory_limit=INT,
+    clock=_enum("event", "market", "timestamp"),
     horizons=_array(INT, 16),
 )
 def passive_replay(
-    events, inventory_limit, maker_bps=0.0, cancel_fraction=0.0, horizons=None, initial_cash=0.0
+    events,
+    inventory_limit,
+    maker_bps=0.0,
+    cancel_fraction=0.0,
+    horizons=None,
+    initial_cash=0.0,
+    clock="event",
 ):
     result = making.passive_replay(
         events,
@@ -470,6 +489,7 @@ def passive_replay(
         cancel_fraction,
         (1, 5) if horizons is None else horizons,
         initial_cash,
+        clock,
     )
     for key in ("open_orders", "fills"):
         result[key + "_count"] = len(result[key])
@@ -696,12 +716,26 @@ def alpha_replay(
     "factor_report",
     "Forward rank IC and quantile spreads for aligned external scores.",
     prices=MARKET,
-    scores=MARKET,
+    scores=SCORES,
     horizons=_array(INT, 16),
+    dates=_array(TEXT),
+    details=BOOL,
+    hac_lags=INT,
 )
-def factor_report(prices, scores, horizons=None, quantiles=3, lag=1):
+def factor_report(
+    prices, scores, horizons=None, quantiles=3, lag=1, dates=None, details=False, hac_lags=None
+):
+    if details and len(prices) * len(horizons if horizons is not None else (1, 5, 10)) > 2048:
+        raise ValueError("use direct Python for more than 2048 detailed date horizons")
     return factors.factor_report(
-        prices, scores, (1, 5, 10) if horizons is None else horizons, quantiles, lag
+        prices,
+        scores,
+        (1, 5, 10) if horizons is None else horizons,
+        quantiles,
+        lag,
+        dates,
+        details,
+        hac_lags,
     )
 
 
@@ -787,13 +821,16 @@ _tool(
 
 LEDGER_EVENT = _obj(
     {
-        "type": _enum("submit", "fill", "cancel", "cancel_ack", "cancel_reject", "reject"),
+        "type": _enum(
+            "submit", "fill", "cancel", "cancel_ack", "cancel_reject", "correct_fill", "reject"
+        ),
         "order_id": TEXT,
         "symbol": TEXT,
         "side": _enum("buy", "sell"),
         "quantity": INT,
         "limit": NUM,
         "fill_id": TEXT,
+        "ref_fill_id": TEXT,
         "price": NUM,
         "cancel_id": TEXT,
     },
@@ -807,6 +844,202 @@ _tool(
     events=_array(LEDGER_EVENT, 1024),
     holdings=_obj({}, extra=INT),
 )(ledger.order_ledger)
+
+
+VINTAGE = _obj(
+    {
+        "symbol": TEXT,
+        "event_time": NUM,
+        "available_at": NUM,
+        "sequence": INT,
+        "revision": TEXT,
+        "reason": TEXT,
+        "value": MAYBE_NUM,
+        "member": BOOL,
+        "tradable": BOOL,
+    },
+    ["symbol", "event_time", "available_at", "value"],
+)
+_tool(
+    "as_of",
+    "Latest released vintage per symbol on a numeric clock. Apply tradability and age after revision selection.",
+    records=_array(VINTAGE, 4096),
+    sequence=INT,
+    tradable_only=BOOL,
+)(data.as_of)
+_tool(
+    "hac_mean",
+    "Bartlett/Newey-West normal interval for a mean or aligned paired differences.",
+    values=GAPPED,
+    benchmark=GAPPED,
+)(inference.hac_mean)
+
+
+@_tool(
+    "neutralize",
+    "Remove groups then cross-sectional styles. One snapshot only.",
+    scores=_array(MAYBE_NUM, 2048),
+    groups=_array(TEXT, 2048),
+    styles=MATRIX,
+)
+def neutralized(scores, groups=None, styles=None):
+    return {"residuals": inference.neutralize(scores, groups, styles)}
+
+
+_tool(
+    "factor_experiment",
+    "Overlapping sleeves, cap and costs. Time-major groups, exposures and beta panels.",
+    prices=MARKET,
+    scores=SCORES,
+    groups=MATRIX,
+    styles=_array(_array(_array(NUM, 16), 32)),
+    betas=MARKET,
+    options=OPTIONS,
+)(alpha.factor_experiment)
+
+ESTIMATOR = _enum("fixed", "oas", "ew")
+METHOD = _enum(
+    "equal",
+    "inverse_volatility",
+    "min_variance",
+    "risk_parity",
+    "hrp",
+    "pca",
+    "cost_aware",
+    "black_litterman",
+)
+VIEWS = _obj({"prior": VECTOR, "p": MATRIX, "q": VECTOR, "omega": MATRIX, "tau": NUM})
+_tool(
+    "estimate_covariance",
+    "Time by asset decimal returns. Sample diagonal, OAS or EW, with spectral diagnostics.",
+    returns=MARKET,
+    estimator=ESTIMATOR,
+)(estimate_covariance)
+_tool(
+    "allocation_report",
+    "Estimate from training prices only. Return weights, risk and solver diagnostics.",
+    prices=MARKET,
+    method=METHOD,
+    estimator=ESTIMATOR,
+    current=VECTOR,
+    expected=VECTOR,
+    views=VIEWS,
+)(allocation_report)
+_tool(
+    "compare_allocations",
+    "Rolling common dates and costs for allocation methods. Long only. Compare realized net returns and risk errors.",
+    prices=MARKET,
+    methods=_array(METHOD, 8),
+    estimator=ESTIMATOR,
+    options=_obj(
+        {
+            key: value
+            for key, value in OPTIONS["properties"].items()
+            if key not in ("long_only", "gross_limit")
+        }
+    ),
+    views=VIEWS,
+)(compare_allocations)
+_tool(
+    "arima_test",
+    "Train once. Compare forecast error and interval coverage at a common horizon.",
+    values=SERIES,
+    train=INT,
+)(autoreg.arima_test)
+_tool(
+    "ou_sensitivity",
+    "Half-life uncertainty and stability by training window.",
+    values=SERIES,
+    windows=_array(INT, 24),
+)(autoreg.ou_sensitivity)
+_tool(
+    "engle_granger",
+    "Log-price residual test with simulated independent Gaussian walks. Use formation data only.",
+    y=PRICE,
+    x=PRICE,
+)(pairs.engle_granger)
+_tool(
+    "pairs_lab",
+    "Compare equal-dollar, fixed, rolling and Kalman hedge ratios after a fixed formation period.",
+    y=PRICE,
+    x=PRICE,
+    options=OPTIONS,
+)(pairs.pairs_lab)
+_tool(
+    "post_only_quote",
+    "Check tick, crossing and inventory including pending orders.",
+    bid=MAYBE_NUM,
+    ask=MAYBE_NUM,
+    position=INT,
+    inventory_limit=INT,
+    quantity=INT,
+)(making.post_only_quote)
+_tool(
+    "quote_calibration",
+    "Poisson fill intensity by quote distance, including exposure with no fills.",
+    observations=_array(
+        _obj(
+            {"distance": NUM, "exposure": NUM, "fills": INT}, ["distance", "exposure", "fills"]
+        ),
+        4096,
+    ),
+)(making.quote_calibration)
+_tool(
+    "execution_schedule",
+    "Signed lots with temporary impact, inventory risk, volume caps and explicit remainder.",
+    quantity=INT,
+    periods=INT,
+    caps=_array(INT, 128),
+    volumes=_array(INT, 128),
+)(slicing.execution_schedule)
+
+_OPTION_KIND = _enum("call", "put")
+_tool(
+    "iv_diagnostics",
+    "Bracketed Newton and bisection. Return price residual, bracket, vega and termination.",
+    kind=_OPTION_KIND,
+)(pricing.iv_diagnostics)
+_tool(
+    "greek_check", "Compare analytic Greeks with Richardson extrapolation.", kind=_OPTION_KIND
+)(options.greek_check)
+_tool(
+    "crr_price",
+    "European or American binomial tree and comparison with the European formula.",
+    kind=_OPTION_KIND,
+    american=BOOL,
+)(options.crr_price)
+_tool(
+    "asian_option",
+    "Arithmetic Asian price with antithetic pairs and a geometric control fit on a pilot.",
+    kind=_OPTION_KIND,
+)(options.asian_option)
+
+
+_tool(
+    "learning_test",
+    "Expanding supervised ridge, trained on published nonoverlapping labels only. Times must be integers.",
+    features=MARKET,
+    labels=GAPPED,
+    times=_array(INT),
+    label_start=_array(INT),
+    label_end=_array(INT),
+    label_available_at=_array(MAYBE_INT),
+    train=INT,
+    test=INT,
+)(learning.learning_test)
+
+
+_tool(
+    "probability_validation",
+    "Frozen calibration bins, delayed label availability and cost-aware Kelly policy checks.",
+    probabilities=SERIES,
+    outcomes=_array(MAYBE_INT),
+    train=INT,
+    calibrate=INT,
+    available_at=_array(MAYBE_INT),
+    as_of=INT,
+    regimes=_array(TEXT),
+)(probability.probability_validation)
 
 
 def descriptors():
@@ -837,6 +1070,10 @@ def _validate(value, schema, path):
             else choices[0]
         )
     kind = schema["type"]
+    if isinstance(kind, list):
+        if value is None and "null" in kind:
+            return
+        kind = kind[0]
     if kind == "object" and isinstance(value, dict):
         for key in schema["required"]:
             if key not in value:
@@ -870,11 +1107,9 @@ def _validate(value, schema, path):
     raise ValueError("invalid " + kind + " at " + path)
 
 
-def call(name, arguments, columns=None):
-    """Execute a registered calculation with no dynamic imports, code or file access."""
-    if not isinstance(name, str) or name not in _REGISTRY or not isinstance(arguments, dict):
-        raise ValueError("unknown tool or invalid arguments")
-    fn, _, schema = _REGISTRY[name]
+def _resolve_columns(name, arguments, columns):
+    """Materialize the actual vector or time-major matrix for evaluation and hashing."""
+    schema = _REGISTRY[name][2]
     args = dict(arguments)
     cols = columns or {}
     for field, definition in schema["properties"].items():
@@ -888,7 +1123,10 @@ def call(name, arguments, columns=None):
             or any(k not in cols for k in keys)
         ):
             raise ValueError("use @column from catalog or inline arrays")
-        if definition["anyOf"][0] == MATRIX:
+        if (
+            definition["anyOf"][0]["type"] == "array"
+            and definition["anyOf"][0]["items"]["type"] == "array"
+        ):
             if len({len(cols[k]) for k in keys}) != 1:
                 raise ValueError("column lengths do not match")
             args[field] = [list(row) for row in zip(*(cols[k] for k in keys))]
@@ -896,6 +1134,16 @@ def call(name, arguments, columns=None):
             args[field] = cols[keys[0]]
         else:
             raise ValueError("single column expected")
+    return args
+
+
+def call(name, arguments, columns=None):
+    """Execute a registered calculation with no dynamic imports, code or file access."""
+    if not isinstance(name, str) or name not in _REGISTRY or not isinstance(arguments, dict):
+        raise ValueError("unknown tool or invalid arguments")
+    fn, _, schema = _REGISTRY[name]
+    cols = columns or {}
+    args = _resolve_columns(name, arguments, cols)
     prices = args.get("prices")
     _validate(args, schema, name)
     n = len(prices or [])

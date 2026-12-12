@@ -39,7 +39,7 @@ Compare `rank_ic` across horizons for predictive decay. Separately, `signal_lag1
 
 ## Practical checks
 
-Inspect sample counts and compare the same evaluation dates across candidate factors. Multi-period forward returns can overlap. ICIR is descriptive, and overlapping windows undermine independent-sample inference. Compare nonoverlapping decisions or resample contiguous blocks. Quantile spreads exclude costs, short constraints, capital normalization and turnover. Use `alpha_replay` for a net portfolio comparison or pass precomputed numeric scores to the `factor_report` tool. For missing scores use the Python interface.
+Inspect sample counts and compare the same evaluation dates across candidate factors. Multi-period forward returns can overlap. ICIR is descriptive, and overlapping windows undermine independent-sample inference. Compare nonoverlapping decisions or resample contiguous blocks. Quantile spreads exclude costs, short constraints, capital normalization and turnover. Use `alpha_replay` for a net portfolio comparison or pass precomputed numeric scores to the `factor_report` tool. For missing scores use Python `None` or inline JSON `null`.
 
 Allow 2–50,000 rows, at least two assets, up to 200,000 cells per matrix, 1–16 distinct positive integer horizons and 2–20 buckets. Rows × assets × horizon count must be at most 1,000,000. Ranking takes O(N log N) per cross-section.
 

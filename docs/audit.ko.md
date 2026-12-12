@@ -50,7 +50,7 @@ python3 -m apthq call audit @examples/audit.json --csv examples/market.csv --man
 python3 -m apthq history runs/family.jsonl
 ```
 
-[메타데이터 파일](../examples/manifest.json)은 CLI 전용입니다. `pairs_lab`, `compare_allocations`, `learning_test`, `volatility_test`, `arima_test`도 기록합니다. 버전 2는 버전 1 이력도 읽습니다. trial_id를 생략하면 고유 ID를 생성합니다. parent_trial_id는 같은 파일의 앞선 ID로 지정하세요. 사전 정의한 검정군에서는 research_id, candidate_family_id, hypothesis를 유지합니다. 기본값을 반영한 뒤 인자가 같은 후보도 순서대로 남기고 duplicate_of에 첫 인덱스를 표시합니다. 수동 제외 항목과 사유는 excluded에 적습니다. 계산 실패도 예외 종류·사유·후보 해시를 남깁니다. 재현을 위해 입력 파일을 별도 보관하세요.
+[메타데이터 파일](../examples/manifest.json)은 CLI 전용입니다. `pairs_lab`, `compare_allocations`, `learning_test`, `volatility_test`, `arima_test`, `probability_validation`도 기록합니다. 버전 2는 버전 1 이력도 읽습니다. trial_id를 생략하면 고유 ID를 생성합니다. parent_trial_id는 같은 파일의 앞선 ID로 지정하세요. 사전 정의한 검정군에서는 research_id, candidate_family_id, hypothesis를 유지합니다. 기본값을 반영한 뒤 인자가 같은 후보도 순서대로 남기고 duplicate_of에 첫 인덱스를 표시합니다. 수동 제외 항목과 사유는 excluded에 적습니다. 계산 실패도 예외 종류·사유·후보 해시를 남깁니다. 재현을 위해 입력 파일을 별도 보관하세요.
 
 `effective`에는 도구 기본값과 방향별 수수료·후보 인자가 포함됩니다. 결과에는 해당 도구의 분할 경계, 진단값과 점수가 있습니다. `inputs`에는 수치 입력 해시가 있고 CSV 시간 문자열은 별도 지문으로 남깁니다. dataset에 조정 방식·수정 버전·시각 의미·통화·유니버스를 기록합니다. 필요하면 preprocessing, solver, fitted_state_sha256, effective_trials_basis를 제공합니다. 소스 복제본에서는 CLI가 Git 커밋과 수정 상태를 확인합니다. release_sha256, bundle_sha256, fixture_sha256으로 외부 증거와 연결합니다. 휠 설치에는 Git 정보가 없을 수 있습니다. 실행기·소스·출력 지문을 대조하세요.
 

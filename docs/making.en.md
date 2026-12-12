@@ -74,21 +74,24 @@ In the example above, the cancellation is the second event after the fill. On th
 ```python
 from apthq.making import post_only_quote, quote_calibration
 
-fit = quote_calibration([
-    {"distance": 0, "exposure": 10, "fills": 4},
-    {"distance": 1, "exposure": 10, "fills": 2},
-    {"distance": 2, "exposure": 10, "fills": 0},
-])
+fit = quote_calibration(
+    [
+        {"distance": 0, "exposure": 10, "fills": 4},
+        {"distance": 1, "exposure": 10, "fills": 2},
+        {"distance": 2, "exposure": 10, "fills": 0},
+    ]
+)
 assert fit["status"] == "ok" and round(fit["intensity"], 4) == 1.2382
-q = post_only_quote(99, 101, 99, 101, tick=1, position=2,
-                    inventory_limit=5, quantity=3, pending_buy=2)
+q = post_only_quote(
+    99, 101, 99, 101, tick=1, position=2, inventory_limit=5, quantity=3, pending_buy=2
+)
 assert (q["bid_units"], q["ask_units"]) == (1, 3)
 ```
 
 The [Avellaneda–Stoikov model](https://math.nyu.edu/~avellane/HighFrequencyTrading.pdf) motivates λ(d) = A exp(−kd). In `maker_quote`, **intensity means the distance decay k**, in inverse price units. A is the zero-distance arrival rate per time unit. Use absolute price volatility per square root of that time unit for `sigma`, e.g. 0.4 currency units per √minute with `horizon` in minutes. Convert return volatility to a local price scale before use.
 
-Use only earlier observations. Measure live exposure from acceptance until a fill, cancellation acknowledgement, expiry or observation cutoff. Split intervals when distance to mid changes. For a first-fill model, stop at the first execution. For recurrent fills, continue with the remaining quantity and count executions consistently. Keep zero-fill exposure, including right-censored intervals. Separate sides, size and queue conditions when appropriate. Each row supplies a nonnegative distance, positive duration and nonnegative integer event count. Up to 10,000 rows are accepted.
+Use only earlier observations. Measure live exposure from acceptance until a fill, cancellation acknowledgement, expiry or observation cutoff. Split intervals when distance to mid changes. For a first-fill model, stop at the first execution. For recurrent fills, continue with the remaining quantity and count executions consistently. Keep zero-fill exposure, including right-censored intervals. Separate sides, size and queue conditions when appropriate. Each row supplies a nonnegative distance, positive duration and nonnegative integer event count. Python accepts up to 10,000 rows and CLI/MCP up to 4,096. Exposures must be between 10⁻¹² and 10¹², with distances and counts at most 10¹². Rescale if distances differ from the minimum by a positive amount below 10⁻¹².
 
 The Poisson mean is exposure × λ(d), equivalent to a [log exposure offset](https://www.statsmodels.org/stable/generated/statsmodels.discrete.discrete_model.Poisson.html). For each candidate k, A is total fills divided by Σ exposure × exp(−kd). Bisection matches the model and observed fill-weighted distances. Use a positive k only after checking stability on subsequent periods. `no_fills`, `single_distance` and `unbounded_decay` return no finite estimate of k. A flat or rising fitted rate gives `flat_boundary` and k = 0. If extrapolation to distance zero overflows, only `log_amplitude` is available. The fit assumes comparable exposures with a stable conditional intensity.
 
-`post_only_quote(bid, ask, best_bid, best_ask, tick, position, inventory_limit, quantity, pending_buy=0, pending_sell=0)` checks a single snapshot. Supply optional sides as `None`. Prices must be positive tick multiples. Locked or crossed books or own quotes raise an error. Bids reaching the best ask and asks reaching the best bid are suppressed. In the example, 5 − 2 − 2 leaves one additional buy. Include all outstanding orders, even pending cancellations. Recheck the book at arrival, including self-cross risk. [Post-only execution rules](https://help.coinbase.com/en/coinbase/trading-and-funding/advanced-trade/order-types) depend on the venue. A price inside the spread can pass this check while the stricter midpoint convention in `passive_replay` rejects it.
+`post_only_quote(bid, ask, best_bid, best_ask, tick, position, inventory_limit, quantity, pending_buy=0, pending_sell=0)` checks a single snapshot. In Python, supply an absent side as `None`. Prices must be positive tick multiples. Locked or crossed books or own quotes raise an error. Bids reaching the best ask and asks reaching the best bid are suppressed. In the example, 5 − 2 − 2 leaves one additional buy. Include all outstanding orders, even pending cancellations. Recheck the book at arrival, including self-cross risk. [Post-only execution rules](https://help.coinbase.com/en/coinbase/trading-and-funding/advanced-trade/order-types) depend on the venue. A price inside the spread can pass this check while the stricter midpoint convention in `passive_replay` rejects it.

@@ -74,21 +74,24 @@ ETF와 선물을 묶을 때 `apthq.making`의 `hedge_order(34, 100, 100, future_
 ```python
 from apthq.making import post_only_quote, quote_calibration
 
-fit = quote_calibration([
-    {"distance": 0, "exposure": 10, "fills": 4},
-    {"distance": 1, "exposure": 10, "fills": 2},
-    {"distance": 2, "exposure": 10, "fills": 0},
-])
+fit = quote_calibration(
+    [
+        {"distance": 0, "exposure": 10, "fills": 4},
+        {"distance": 1, "exposure": 10, "fills": 2},
+        {"distance": 2, "exposure": 10, "fills": 0},
+    ]
+)
 assert fit["status"] == "ok" and round(fit["intensity"], 4) == 1.2382
-q = post_only_quote(99, 101, 99, 101, tick=1, position=2,
-                    inventory_limit=5, quantity=3, pending_buy=2)
+q = post_only_quote(
+    99, 101, 99, 101, tick=1, position=2, inventory_limit=5, quantity=3, pending_buy=2
+)
 assert (q["bid_units"], q["ask_units"]) == (1, 3)
 ```
 
 [Avellaneda–Stoikov 모형](https://math.nyu.edu/~avellane/HighFrequencyTrading.pdf)의 λ(d) = A exp(−kd)를 사용합니다. `maker_quote`의 **intensity는 거리에 따른 감쇠 계수 k**이며 단위는 가격의 역수입니다. A는 거리가 0일 때 단위 시간당 체결률입니다. `sigma`에는 시간의 제곱근당 절대가격 변동성을 넣습니다. 예를 들어 `horizon`이 분이라면 0.4원/√분처럼 맞춥니다. 수익률 변동성은 먼저 해당 시점의 가격 단위로 환산하세요.
 
-이전에 관측한 자료만 사용합니다. 주문 접수부터 체결·취소 확인·만료·관측 종료까지 실제 호가가 노출된 시간을 재고 중간가격과 거리가 바뀔 때 구간을 나눕니다. 최초 체결 모형이라면 첫 체결 때 끝냅니다. 반복 체결 모형이라면 잔량을 추적하며 일관된 기준으로 체결 건수를 셉니다. 관측 종료로 잘린 구간까지 포함해 미체결 노출도 유지하세요. 필요하면 매수·매도, 주문 크기와 대기열 상태를 분리합니다. 각 행에 0 이상 거리, 양의 노출 시간, 0 이상 정수 체결 건수를 넣습니다. 최대 10,000행입니다.
+이전에 관측한 자료만 사용합니다. 주문 접수부터 체결·취소 확인·만료·관측 종료까지 실제 호가가 노출된 시간을 재고 중간가격과 거리가 바뀔 때 구간을 나눕니다. 최초 체결 모형이라면 첫 체결 때 끝냅니다. 반복 체결 모형이라면 잔량을 추적하며 일관된 기준으로 체결 건수를 셉니다. 관측 종료로 잘린 구간까지 포함해 미체결 노출도 유지하세요. 필요하면 매수·매도, 주문 크기와 대기열 상태를 분리합니다. 각 행에 0 이상 거리, 양의 노출 시간, 0 이상 정수 체결 건수를 넣습니다. Python은 최대 10,000행, CLI와 MCP는 4,096행입니다. 노출 시간은 10⁻¹²~10¹²이며 거리와 건수는 10¹² 이하입니다. 최솟값과 양의 거리 차이가 10⁻¹² 미만이면 단위를 바꾸세요.
 
 포아송 평균은 노출 시간 × λ(d)이며 [노출 시간의 로그를 더한 모형](https://www.statsmodels.org/stable/generated/statsmodels.discrete.discrete_model.Poisson.html)과 같습니다. 각 k에서 A는 총체결 건수를 Σ 노출 시간 × exp(−kd)로 나눈 값입니다. 이분법으로 모형과 관측의 체결 가중 평균 거리를 맞춥니다. 이후 기간에서 안정성을 확인한 양의 k를 쓰세요. `no_fills`, `single_distance`, `unbounded_decay` 상태에는 유한한 k 추정치가 없습니다. 체결률이 일정하거나 상승하면 `flat_boundary`와 k = 0을 반환합니다. 거리 0으로 외삽할 때 수치 범위를 초과하면 A 대신 `log_amplitude`를 확인하세요. 노출 간 조건이 비슷하고 조건부 체결률이 안정적이라는 가정이 필요합니다.
 
-`post_only_quote(bid, ask, best_bid, best_ask, tick, position, inventory_limit, quantity, pending_buy=0, pending_sell=0)`는 한 시점의 호가를 검사합니다. 호가를 내지 않는 방향은 `None`입니다. 가격은 양의 틱 배수여야 합니다. 시장이나 내 양방향 호가가 같거나 교차하면 오류입니다. 최우선 매도 호가 이상인 매수와 최우선 매수 호가 이하인 매도는 제외합니다. 예제의 추가 매수 한도는 5 − 2 − 2 = 1입니다. 취소 확인을 기다리는 주문도 대기량에 포함합니다. 도착 시점의 호가와 자전거래 가능성을 다시 확인하세요. [지정가 대기 주문 처리 규칙](https://help.coinbase.com/en/coinbase/trading-and-funding/advanced-trade/order-types)은 거래소마다 다릅니다. 스프레드 안쪽 호가가 이 검사를 통과해도 중간가격 기준이 더 엄격한 `passive_replay`에서는 거부될 수 있습니다.
+`post_only_quote(bid, ask, best_bid, best_ask, tick, position, inventory_limit, quantity, pending_buy=0, pending_sell=0)`는 한 시점의 호가를 검사합니다. Python에서는 호가를 내지 않는 방향에 `None`을 넣습니다. 가격은 양의 틱 배수여야 합니다. 시장이나 내 양방향 호가가 같거나 교차하면 오류입니다. 최우선 매도 호가 이상인 매수와 최우선 매수 호가 이하인 매도는 제외합니다. 예제의 추가 매수 한도는 5 − 2 − 2 = 1입니다. 취소 확인을 기다리는 주문도 대기량에 포함합니다. 도착 시점의 호가와 자전거래 가능성을 다시 확인하세요. [지정가 대기 주문 처리 규칙](https://help.coinbase.com/en/coinbase/trading-and-funding/advanced-trade/order-types)은 거래소마다 다릅니다. 스프레드 안쪽 호가가 이 검사를 통과해도 중간가격 기준이 더 엄격한 `passive_replay`에서는 거부될 수 있습니다.

@@ -19,15 +19,22 @@ MODULES = (
     "nulls",
     "overfit",
     "audit",
+    "inference",
     "factors",
     "alpha",
     "multiple",
     "volatility",
     "technical",
     "autoreg",
-    "probability",
     "stopping",
+    "probability",
     "derivatives",
+    "options",
+    "allocation",
+    "pairs",
+    "slicing",
+    "data",
+    "learning",
 )
 PACKAGE = Path(__file__).resolve().parent
 CREDIT = """# Uses quant-lib from https://github.com/seo-rii/quant-lib
