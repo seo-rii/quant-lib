@@ -62,3 +62,33 @@ The implementation cites the local *Quant* chapter 15, sections 6–8 on order b
 ### Integer hedging
 
 For an ETF/futures pair, `hedge_order(34, 100, 100, future_multiplier=10, filled=-2)` from `apthq.making` targets −3.4 contracts continuously, rounds to −3 and requests one sale. Current residual exposure is 1,400 in cash units and would be 400 after a full fill. The calculation uses spot units × spot multiplier × spot × beta plus actual futures contracts × future × future multiplier. Use the same currency. Nearest integer ties go to even. The absolute contract limit and a cash-exposure no-trade band constrain the adjustment. Recompute from confirmed fills. This simple hedge ignores basis changes, interest and margin. MCP uses the same name.
+
+## Choose the markout clock
+
+`passive_replay(..., clock="event")` retains the all-event index. With `clock="market"`, the h-th subsequent trade, external reduction or mark counts, even at another level. Own placements and cancellations never advance this clock. With `clock="timestamp"`, supply finite nondecreasing numeric `timestamp` values on **every** event. Use a consistent time unit and positive integer horizons. Take the first **market update** at or after fill time + h, resolving ties by input order. A sparse feed can overshoot the requested time. See each fill's `markout_event` for the actual row.
+
+In the example above, the cancellation is the second event after the fill. On the market clock only one update remains, so the two-unit fill has no second mark. If timestamps are [0, 1, 2, 4, 5], horizon 2 uses the mark at time 4. Horizon 3 has no qualifying market update. `censored_units` counts missing units at each horizon. Inspect this alongside `markout_units` to spot selection at session ends. Missing observations are excluded from the average. The [signed midpoint markout](https://quantmemo.com/concepts/markout-analysis) is retrospective and has no effect on queue priority or balances.
+
+## Fit a quote arrival rate and check quantity
+
+```python
+from apthq.making import post_only_quote, quote_calibration
+
+fit = quote_calibration([
+    {"distance": 0, "exposure": 10, "fills": 4},
+    {"distance": 1, "exposure": 10, "fills": 2},
+    {"distance": 2, "exposure": 10, "fills": 0},
+])
+assert fit["status"] == "ok" and round(fit["intensity"], 4) == 1.2382
+q = post_only_quote(99, 101, 99, 101, tick=1, position=2,
+                    inventory_limit=5, quantity=3, pending_buy=2)
+assert (q["bid_units"], q["ask_units"]) == (1, 3)
+```
+
+The [Avellaneda–Stoikov model](https://math.nyu.edu/~avellane/HighFrequencyTrading.pdf) motivates λ(d) = A exp(−kd). In `maker_quote`, **intensity means the distance decay k**, in inverse price units. A is the zero-distance arrival rate per time unit. Use absolute price volatility per square root of that time unit for `sigma`, e.g. 0.4 currency units per √minute with `horizon` in minutes. Convert return volatility to a local price scale before use.
+
+Use only earlier observations. Measure live exposure from acceptance until a fill, cancellation acknowledgement, expiry or observation cutoff. Split intervals when distance to mid changes. For a first-fill model, stop at the first execution. For recurrent fills, continue with the remaining quantity and count executions consistently. Keep zero-fill exposure, including right-censored intervals. Separate sides, size and queue conditions when appropriate. Each row supplies a nonnegative distance, positive duration and nonnegative integer event count. Up to 10,000 rows are accepted.
+
+The Poisson mean is exposure × λ(d), equivalent to a [log exposure offset](https://www.statsmodels.org/stable/generated/statsmodels.discrete.discrete_model.Poisson.html). For each candidate k, A is total fills divided by Σ exposure × exp(−kd). Bisection matches the model and observed fill-weighted distances. Use a positive k only after checking stability on subsequent periods. `no_fills`, `single_distance` and `unbounded_decay` return no finite estimate of k. A flat or rising fitted rate gives `flat_boundary` and k = 0. If extrapolation to distance zero overflows, only `log_amplitude` is available. The fit assumes comparable exposures with a stable conditional intensity.
+
+`post_only_quote(bid, ask, best_bid, best_ask, tick, position, inventory_limit, quantity, pending_buy=0, pending_sell=0)` checks a single snapshot. Supply optional sides as `None`. Prices must be positive tick multiples. Locked or crossed books or own quotes raise an error. Bids reaching the best ask and asks reaching the best bid are suppressed. In the example, 5 − 2 − 2 leaves one additional buy. Include all outstanding orders, even pending cancellations. Recheck the book at arrival, including self-cross risk. [Post-only execution rules](https://help.coinbase.com/en/coinbase/trading-and-funding/advanced-trade/order-types) depend on the venue. A price inside the spread can pass this check while the stricter midpoint convention in `passive_replay` rejects it.
