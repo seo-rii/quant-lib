@@ -4,12 +4,15 @@ https://public.econ.duke.edu/~ap172/Patton_vol_proxies_JoE_2011.pdf
 Residual diagnostics: https://otexts.com/fpp3/toolbox.html
 References: local Quant 2, Udemy Time Series Analysis in Python 77/94,
 https://arch.readthedocs.io/en/stable/univariate/univariate_volatility_modeling.html
+Range estimators use the standard forms of Parkinson (1980), Garman and Klass (1980),
+Rogers and Satchell (1991) and Yang and Zhang (2000), located by web search:
+https://econpapers.repec.org/RePEc:ucp:jnlbus:v:73:y:2000:i:3:p:477-91
 """
 
 import math
 from statistics import NormalDist, fmean
 
-from .indicators import rolling_std
+from .indicators import RollingStats, rolling_std
 from .metrics import _numbers, returns
 
 
@@ -196,3 +199,51 @@ def volatility_test(
         "scores": scores,
         "garch": {"omega": omega, "alpha": alpha, "beta": beta, "fitted": fit},
     }
+
+
+def range_variance(open, high, low, close, estimator="yang_zhang", window=20):
+    """Per-bar log-return variance from completed OHLC bars. Output t uses bars up to t.
+
+    parkinson, garman_klass and rogers_satchell average one term per bar and ignore
+    gaps between bars. yang_zhang adds the close-to-open gap and needs window >= 2.
+    """
+    names = ("parkinson", "garman_klass", "rogers_satchell", "yang_zhang")
+    if estimator not in names:
+        raise ValueError("estimator must be one of " + ", ".join(names))
+    least = 2 if estimator == "yang_zhang" else 1
+    if type(window) is not int or window < least:
+        raise ValueError("window must be an integer >= %d" % least)
+    bars = list(zip(_numbers(open), _numbers(high), _numbers(low), _numbers(close)))
+    if len({len(bars), len(open), len(high), len(low), len(close)}) != 1 or len(bars) > 50000:
+        raise ValueError("need 1..50000 aligned bars")
+    if any(lo <= 0 or lo > min(o, c) or hi < max(o, c) for o, hi, lo, c in bars):
+        raise ValueError("need 0 < low <= open, close <= high")
+    inside, gap, body = RollingStats(window), RollingStats(window), RollingStats(window)
+    weight = 0.34 / (1.34 + (window + 1) / (window - 1)) if window > 1 else 0.0
+    out, last = [], None
+    for o, hi, lo, c in bars:
+        span, move = math.log(hi / lo), math.log(c / o)
+        if estimator == "parkinson":
+            term = span * span / (4 * math.log(2))
+        elif estimator == "garman_klass":
+            term = 0.5 * span * span - (2 * math.log(2) - 1) * move * move
+        else:
+            term = math.log(hi / c) * math.log(hi / o) + math.log(lo / c) * math.log(lo / o)
+        if estimator != "yang_zhang":
+            ready = inside.update(term)
+            out.append(None if ready is None else max(0.0, ready[0]))
+        elif last is None:
+            out.append(None)
+        else:
+            parts = inside.update(term), gap.update(math.log(o / last)), body.update(move)
+            if parts[0] is None:
+                out.append(None)
+            else:
+                unbias = window / (window - 1)
+                out.append(
+                    unbias * parts[1][1] ** 2
+                    + weight * unbias * parts[2][1] ** 2
+                    + (1 - weight) * max(0.0, parts[0][0])
+                )
+        last = c
+    return out

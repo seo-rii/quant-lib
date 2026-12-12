@@ -6,6 +6,9 @@ https://www.statsmodels.org/stable/generated/statsmodels.stats.multitest.multipl
 https://stat.ethz.ch/R-manual/R-devel/library/stats/html/p.adjust.html
 Bailey and López de Prado (2014), equations 1 and 2:
 https://davidhbailey.com/dhbpapers/deflated-sharpe.pdf
+Minimum track record length, standard form from Bailey and López de Prado (2012),
+located by web search: https://www.risk.net/journal-risk/2223785/sharpe-ratio-efficient-frontier
+Reporting fields after https://papers.ssrn.com/abstract=5520741 (abstract only).
 """
 
 import math
@@ -159,8 +162,8 @@ def deflated_sharpe(changes, trial_sharpes, effective_trials=None, risk_free=0.0
     """
     trials = _numbers(trial_sharpes)
     n = len(trials) if effective_trials is None else effective_trials
-    if type(n) is not int or not 1 <= n <= len(trials):
-        raise ValueError("effective_trials must be an integer from 1 to the trial count")
+    if type(n) not in (int, float) or not 1 <= n <= len(trials):
+        raise ValueError("effective_trials must be a number from 1 to the trial count")
     dispersion = stdev(trials) if len(trials) > 1 else 0.0
     benchmark = 0.0
     if n > 1:
@@ -177,5 +180,54 @@ def deflated_sharpe(changes, trial_sharpes, effective_trials=None, risk_free=0.0
         effective_trials=n,
         trial_sd=dispersion,
         psr_zero=_multiple_score(moments, 0.0, "psr")["psr"],
+    )
+    return result
+
+
+def sharpe_inference(changes, benchmark=0.0, risk_free=0.0, confidence=0.95, lags=0):
+    """Per-interval Sharpe with a moment-adjusted interval and minimum track record.
+
+    lags > 0 widens the error by the Bartlett long-run variance ratio of the returns.
+    That ratio is an approximation for serial dependence, not a full GMM estimate.
+    """
+    xs = _numbers(changes, 4)
+    n = len(xs)
+    _numbers([benchmark, confidence])
+    if not 0 < confidence < 1 or type(lags) is not int or not 0 <= lags < n:
+        raise ValueError("confidence in (0,1) and 0 <= lags < observations required")
+    moments = _multiple_moments(xs, risk_free)
+    mean = fmean(xs)
+    dev = [x - mean for x in xs]
+    base = math.fsum(d * d for d in dev)
+    ratio = 1.0 + 2.0 * math.fsum(
+        (1 - k / (lags + 1)) * math.fsum(dev[i] * dev[i - k] for i in range(k, n)) / base
+        for k in range(1, lags + 1)
+    )
+    if ratio <= 0:
+        raise ValueError("nonpositive long-run variance ratio, use fewer lags")
+    error = moments["standard_error"] * math.sqrt(ratio)
+    normal = NormalDist()
+    width = normal.inv_cdf(0.5 + confidence / 2) * error
+    sharpe = moments["sharpe"]
+    needed = None
+    if sharpe > benchmark:
+        # Bailey and Lopez de Prado: observations for PSR(benchmark) to reach confidence.
+        needed = (
+            1
+            + moments["standard_error"] ** 2
+            * (n - 1)
+            * ratio
+            * (normal.inv_cdf(confidence) / (sharpe - benchmark)) ** 2
+        )
+    result = _multiple_score(dict(moments, standard_error=error), benchmark, "psr")
+    result.update(
+        standard_error=moments["standard_error"],
+        adjusted_standard_error=error,
+        dependence_ratio=ratio,
+        lags=lags,
+        confidence=confidence,
+        interval=[sharpe - width, sharpe + width],
+        min_track_record=needed,
+        track_record_met=needed is not None and n >= needed,
     )
     return result

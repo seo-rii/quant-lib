@@ -1,6 +1,6 @@
 # CLI and MCP reference
 
-[한국어](tools.ko.md) · [Setup](../README.md) · [All 85 argument objects](../examples/calls.json) · [Implementation](../apthq/tools.py)
+[한국어](tools.ko.md) · [Setup](../README.md) · [All 89 argument objects](../examples/calls.json) · [Implementation](../apthq/tools.py)
 
 ## Try one request
 
@@ -32,7 +32,7 @@ The first column can also be `Gmt time` or `datetime`. For day-first dates add `
 | `snapshot` | Prices and window ≥ 2 to latest moving averages, RSI, volatility, z-score, regression, bands and previous channel |
 | `signals` | Prices, candidate and tail 1–500 to signed targets |
 | `backtest` | Prices, exactly one candidate or targets, optional options and tail 0–500. Returns stats and optional path suffix |
-| `compare` | Candidate list to descending in-sample scores |
+| `compare` | Candidate list to descending in-sample scores. `selection="plateau"` ranks by the [adjacent-grid mean](research.en.md) |
 | `walk_forward` | Train, test, optional gap and candidates to choices, fold boundaries and aggregate net stats |
 | `stress` | One candidate to four fee and delay cases |
 | `experiment` | Walk-forward plus constant exposure reference, diagnostics, last-fold stress and seeded resampling |
@@ -41,6 +41,7 @@ The first column can also be `Gmt time` or `datetime`. For day-first dates add `
 | `allocation` | Entire price matrix to next weights, volatility and fractional risk contributions |
 | `portfolio_replay` | Matrix, method rotate/pair/custom and params or target matrix to net stats and latest target |
 | `book` | Bid and ask levels and optional previous best quote to spread, imbalance, weighted mid and OFI |
+| [`fair_value`](calculators.en.md) · [`quote_plan`](calculators.en.md) | Four reference prices from one book, then take, clear and resting orders inside a position limit |
 | `sweep` | One side, signed quantity, optional limit and fee to fills, signed residual, VWAP and cash change |
 | `book_replay` | Fresh snapshots, inventory targets, starting cash and unit limit to marked outcome and last ten order attempts |
 | `maker_quote` | Inventory and model parameters to reservation price and rounded bid/ask |
@@ -56,11 +57,12 @@ The first column can also be `Gmt time` or `datetime`. For day-first dates add `
 | [`monte_carlo`](derivatives.en.md) · [`put_call_parity`](derivatives.en.md) · [`delta_hedge`](derivatives.en.md) | Antithetic European pricing, parity residual and discrete hedging P&L |
 | [`bond_metrics`](derivatives.en.md) · [`vasicek_discount`](derivatives.en.md) | Coupon price, DV01, duration and short-rate discount factor |
 | [`volatility_test`](volatility.en.md) | Rolling, EWMA and GARCH forecast errors plus next volatility |
+| [`range_volatility`](volatility.en.md) | Per-bar log-return variance from open, high, low and close |
 | [`arima_forecast`](autoreg.en.md) · [`ou_fit`](autoreg.en.md) · [`ou_path`](autoreg.en.md) | ARIMA levels and OU estimation, half-life and seeded paths |
 | [`technicals`](technical.en.md) · [`atr_trailing`](technical.en.md) · [`volume_filter`](technical.en.md) | Session VWAP, directional movement, pivots, trailing exits and frozen return-volume thresholds |
 | [`alpha_replay`](alpha.en.md) | Formula and market panel to scores, normalized weights, diagnostics and net replay |
 | [`factor_report`](factors.en.md) | External score matrix to rank IC, ICIR, quantile returns and persistence by horizon |
-| [`adjust_pvalues`](multiple.en.md) · [`probabilistic_sharpe`](multiple.en.md) · [`deflated_sharpe`](multiple.en.md) | Holm, Bonferroni or BH correction, PSR and DSR on per-bar returns |
+| [`adjust_pvalues`](multiple.en.md) · [`probabilistic_sharpe`](multiple.en.md) · [`deflated_sharpe`](multiple.en.md) · [`sharpe_inference`](multiple.en.md) | Holm, Bonferroni or BH correction, PSR and DSR on per-bar returns, Sharpe interval and minimum track record |
 | [`null_search`](nulls.en.md) | Rerun the complete search with randomized return signs |
 | [`pbo`](overfit.en.md) | Net returns by candidate to complementary-block rank reversals |
 | [`audit`](audit.en.md) | Training trials, null search, PBO, frozen winner and stressed holdout |

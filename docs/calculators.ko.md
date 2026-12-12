@@ -31,6 +31,32 @@ assert ledger["position"] == 0 and ledger["cash"] == 996
 
 `maker_quote`는 [Avellaneda와 Stoikov](https://math.nyu.edu/~avellane/HighFrequencyTrading.pdf)의 유보가격 아이디어를 응용합니다. σ는 시간 단위의 제곱근당 절대 가격 변동성, γ는 양의 위험회피 계수, `intensity`인 k는 가격 거리에 따른 체결 강도의 양의 지수 감쇠 계수, τ는 남은 시간입니다. A = γσ²τ라 두면 유보가격은 mid + edge − inventory × A, 반스프레드는 A/2 + log(1+γ/k)/γ입니다. 매수가는 `tick`에 맞춰 내리고 매도가는 올립니다. 보유 한도에 닿으면 재고를 더 늘리는 방향의 호가를 생략합니다. **주문 수량**은 별도로 제한하고 현재 모의 호가와 교차하는지 확인하세요. 대기 주문의 체결 여부를 예측하지 않습니다.
 
+## 공정가를 기준으로 한 주문 목록
+
+`fair_value(bids, asks, min_units=1)`는 호가 한 장에서 기준가격 네 가지를 구합니다. `mid`는 최우선 호가의 중간, `weighted_mid`는 최우선 잔량 가중 중간입니다. `wall_mid`는 양쪽에서 잔량이 가장 큰 호가의 중간입니다. 잔량이 같으면 최우선에 가까운 쪽을 씁니다. `filtered_mid`는 잔량이 `min_units` 이상인 가장 좋은 호가의 중간이고 한쪽에 그런 호가가 없으면 null입니다. 어느 값이 이후 가격을 더 잘 설명하는지는 [호가 예측 비교](making.ko.md)로 확인하세요.
+
+`quote_plan(bids, asks, fair, position, limit, take_edge=0, make_edge=1, tick=1, skew=0, clear=None, quote_size=None)`는 주문 목록을 순서대로 만듭니다. 기준가는 fair − skew × position입니다.
+
+1. **take** — 기준가보다 `take_edge` 이상 유리하고 차이가 0보다 큰 상대 호가를 가까운 것부터 체결합니다.
+2. **clear** — `clear`를 지정했고 위 체결 후 예상 보유량의 절댓값이 `clear`를 넘으면 초과분을 fair 이상(매도) 또는 이하(매수)의 호가에 정리합니다. 여기에는 skew를 적용하지 않습니다.
+3. **make** — 기준가에서 `make_edge`만큼 떨어진 가격을 틱에 맞춰 안전한 방향으로 내림·올림합니다. 그보다 뒤에 남은 같은 쪽 호가가 있으면 가장 좋은 것보다 한 틱 앞까지만 나갑니다. 남은 상대 호가와는 한 틱 이상 간격을 둡니다.
+
+매수 합계는 limit − position, 매도 합계는 limit + position을 넘지 않으므로 어느 주문이 체결돼도 보유량은 `position_range` 안에 있습니다. `quote_size`는 지정가 주문 하나의 수량 상한입니다. 가격 비교는 십진수로 정확히 계산합니다. 한쪽 또는 양쪽 호가가 비어 있어도 됩니다. 체결 확률, 대기 순서, 수수료, 다른 미체결 주문은 반영하지 않습니다. 주문이 다음 구간까지 남는 시장에서는 [post_only_quote](making.ko.md)로 미체결 수량을 함께 확인하세요.
+
+```python
+from apthq.execution import fair_value, quote_plan
+
+assert fair_value([[9998, 3], [9996, 25]], [[10002, 4], [10004, 25]])["wall_mid"] == 10000
+plan = quote_plan([[10001, 5], [9996, 25]], [[10004, 25]], fair=10000, position=45, limit=50)
+assert [(o["kind"], o["side"], o["price"], o["quantity"]) for o in plan["orders"]] == [
+    ("take", "sell", 10001, 5),
+    ("make", "buy", 9997.0, 5),
+    ("make", "sell", 10003.0, 90),
+]
+```
+
+체결·정리·호가 제시의 세 단계와 잔량이 큰 호가를 기준가로 쓰는 방식은 [Frankfurt Hedgehogs의 공개 글](https://github.com/HendrikMS/imc-prosperity-3)을 참고해 일반화했습니다. 그 글의 상품별 수치는 쓰지 않았습니다.
+
 ## 옵션 가격과 위험 예산
 
 ```python
@@ -64,7 +90,7 @@ assert max(check["absolute_error"].values()) < 1e-6
 
 - `residual`은 모형 가격에서 입력 가격을 뺀 값입니다. `vega`는 연환산 변동성 1.0 변화당 가격 변화입니다. 예제에서 복원한 가격은 10.45이고 베가는 약 37.52입니다. 베가가 작으면 작은 가격 차이도 큰 변동성 차이로 이어질 수 있습니다. 매수·매도 호가에 각각 적용해 민감도를 확인하세요.
 - `iterations`는 초기 구간 확인 이후 시도한 가격 수로 1 + `newton_steps` + `bisections`입니다. `bracket_width`는 변동성 단위의 남은 탐색 폭입니다. 가격이 일치하면 구간이 넓어도 탐색이 끝날 수 있습니다.
-- `exact_price`는 부동소수점 계산상 가격이 일치했다는 뜻입니다. `price_tolerance`는 가격 오차와 국소 변동성 보정량이 모두 허용오차 이내인 경우입니다. `bracket_tolerance`는 변동성 구간이 충분히 좁아진 경우이므로 `price_within_tolerance`를 별도로 확인하세요. `max_iterations`와 `machine_precision`은 `converged=False`입니다. 시간가치가 반올림으로 사라진 호가에서는 내재변동성을 신뢰하기 어렵습니다.
+- `exact_price`는 부동소수점 계산상 가격이 일치했다는 뜻입니다. `price_tolerance`는 가격 오차와 국소 변동성 보정량이 모두 허용오차 이내인 경우입니다. `bracket_tolerance`는 변동성 구간이 충분히 좁아진 경우이므로 `price_within_tolerance`를 별도로 확인하세요. `max_iterations`, `machine_precision`, `flat_price`는 `converged=False`입니다. `vol_resolution`은 호가의 최소 표현 단위 하나가 바꾸는 변동성 크기(ulp(price)/vega)이고 1e−6을 넘으면 `flat_price`로 판정합니다. 시간가치가 반올림으로 사라진 호가에서는 내재변동성을 신뢰하기 어렵습니다.
 
 [`greek_check(spot, strike, years, rate, vol, kind="call", dividend=0, step=0.01)`](../apthq/options.py)는 각 입력을 양쪽으로 움직여 가격을 다시 계산합니다. 현물·변동성·잔존기간은 상대 간격을 쓰고 금리는 절대 간격을 씁니다. 0 < step < 0.5입니다. 델타·베가·로는 중앙차분으로 계산하며 세타는 잔존기간 미분의 부호를 바꿉니다. 감마는 [P(S+h) − 2P(S) + P(S−h)]/h²입니다. [리처드슨 외삽](https://ece.uwaterloo.ca/~dwharder/NumericalAnalysis/12Differentiation/richardson/complete.html)은 `coarse`와 `fine`을 (4D(h/2) − D(h))/3으로 결합합니다. 여러 간격에서 해석적 그릭스와의 차이 `absolute_error`를 비교하세요. 특히 감마와 만기 부근에서 간격을 지나치게 줄이면 상쇄 오차가 커질 수 있습니다.
 

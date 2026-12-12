@@ -49,3 +49,31 @@ assert v["subperiods"][1]["start"] == 2
 | `subperiods` | 시간순으로 길이가 거의 같은 구간으로 나눕니다. 지정 범위는 1~12, 기본값은 2이며 표본 수를 넘지 않습니다. [start, stop)은 검증 수익률 기준 위치입니다. 각 구간에서 원래 예측값으로 QLIKE, 하한 적용 수, 오차와 초과율을 계산합니다. 검증 중 모수는 다시 추정하지 않습니다. |
 
 로그수익률 제곱은 잡음이 큰 분산 대용변수입니다. [Patton(2011)](https://public.econ.duke.edu/~ap172/Patton_vol_proxies_JoE_2011.pdf)은 대용변수에 오차가 있을 때의 예측 비교를 다룹니다. 모형별로 **같은 관측값**과 하한을 사용하세요. 하한 적용 횟수가 많으면 하한을 바꿔 민감도를 확인하세요. 평균 QLIKE가 좋아져도 손실이 몰리거나 초과율이 나빠질 수 있습니다. 꼬리가 두껍거나 관측값이 종속적이면 특히 짧은 구간에서 정규분포 기준이 부정확할 수 있습니다. [Forecasting: Principles and Practice의 잔차 진단](https://otexts.com/fpp3/toolbox.html)도 참고하세요.
+
+## 고가와 저가를 쓰는 분산 추정
+
+`range_variance(open, high, low, close, estimator="yang_zhang", window=20)`는 완성된 봉으로 구간당 로그수익률 분산을 추정합니다. 출력 t는 t번째 봉까지 사용합니다. 준비 전에는 `None`입니다. 0 < low ≤ open, close ≤ high여야 하고 최대 50,000봉입니다.
+
+| estimator | 봉 하나의 항과 첫 유효 위치 |
+| --- | --- |
+| `parkinson` | ln(H/L)² / (4 ln 2). 위치 `window − 1` |
+| `garman_klass` | 0.5 ln(H/L)² − (2 ln 2 − 1) ln(C/O)². 위치 `window − 1` |
+| `rogers_satchell` | ln(H/C) ln(H/O) + ln(L/C) ln(L/O). 추세가 있어도 편향이 작습니다. 위치 `window − 1` |
+| `yang_zhang` | 직전 종가 대비 시가 갭의 표본분산 + k × 시가 대비 종가의 표본분산 + (1 − k) × Rogers–Satchell 평균, k = 0.34 / (1.34 + (w+1)/(w−1)). `window ≥ 2`, 위치 `window` |
+
+앞의 세 방식은 봉 사이 갭을 무시하므로 갭이 있으면 전체 분산보다 작습니다. 봉 안에서 가격을 드물게 관측하면 고가와 저가가 덜 벌어져 네 방식 모두 작게 나옵니다. 봉마다 200번 관측하는 합성 경로에서는 Parkinson이 약 6%, Rogers–Satchell이 약 11% 작았습니다. 고가·저가가 실제 체결가가 아니거나 호가 단위가 크면 편향이 달라집니다. 연율화하려면 연간 봉 수를 곱합니다. CLI와 MCP의 `range_volatility`는 최근 `tail`개 분산과 마지막 변동성을 반환합니다.
+
+```python
+from apthq.volatility import range_variance
+
+bars = dict(
+    open=[10, 11, 12, 13, 14, 13],
+    high=[11, 12, 13, 14, 15, 14],
+    low=[9, 10, 11, 12, 13, 12],
+    close=[10.5, 11.5, 12.5, 13.5, 13.5, 12.5],
+)
+assert range_variance(**bars, estimator="parkinson", window=3)[:2] == [None, None]
+assert round(range_variance(**bars, estimator="yang_zhang", window=3)[-1], 6) == 0.012234
+```
+
+정의는 Parkinson (1980), Garman과 Klass (1980), Rogers와 Satchell (1991), [Yang과 Zhang (2000)](https://econpapers.repec.org/RePEc:ucp:jnlbus:v:73:y:2000:i:3:p:477-91)의 표준식을 따랐습니다. 원문의 수치 예제는 대조하지 않았습니다.

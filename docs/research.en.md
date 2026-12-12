@@ -30,7 +30,7 @@ For your own signal, pass a weight per price to `backtest(prices, targets, **opt
 Weights use signed notional divided by **pre-trade** equity. Positive means long. Supply T prices and T targets. Results have T equity points starting at 1 and T−1 returns, turnover amounts and exposure rows. All arrays run oldest to newest. One basis point is 0.0001.
 
 1. At close t use target t−lag, or zero until available. Default `lag=1` waits one close. A zero lag assumes the observed price is executable immediately. The final observation only marks holdings.
-2. Let v be the incoming drifted weights and w the target. Turnover u is Σ|w−v|. A flip from +1 to −1 trades two units. With `band` ≥ u and v inside the gross limit, retain v without trading. Targets violating `gross_limit` or `long_only` raise an error. The single-asset named-strategy tools clip negative targets to zero when long-only is selected.
+2. Let v be the incoming drifted weights and w the target. Turnover u is Σ|w−v|. A flip from +1 to −1 trades two units. With `band` ≥ u and v inside the gross limit, retain v without trading. With `band` ≥ u and v above the limit after costs or drift, scale v down to the limit instead of rebalancing to the target. Targets violating `gross_limit` or `long_only` raise an error. The single-asset named-strategy tools clip negative targets to zero when long-only is selected.
 3. For price relatives Rᵢ compute next marked exposures hᵢ = wᵢRᵢ. If `liquidate=True`, add Σ|h| to u on the final interval. Under symmetric linear costs, return is Σ(h−w) minus u × (fee_bps + slippage_bps)/10,000 minus Σmax(−w,0) × borrow_bps/10,000. Borrow is **per interval**. Each cost defaults to zero.
 4. Multiply equity by one plus return. Divide h by that factor to obtain next period's v. Losses reaching 100% stop trading, set equity to zero and record `bankrupt_at`. `trading_cost` and `borrow_cost` accumulate amounts in units of initial equity. `trade_bars` counts intervals with turnover above 1e−12, including the exit.
 
@@ -42,6 +42,25 @@ A position of 1 entered at 10, exited at 11, with 100 bps one-way cost earns 10%
 - `walk_forward` expands the training prefix by `test` intervals each fold. The selected strategy can warm indicators on every observed price, including the unscored gap. It cannot submit before selection. The first possible fill is at max(start, train_end + lag). Test folds start flat, charge liquidation and compound together. Stop after insolvency. `unused_bars` counts leftover intervals. A partial last test is excluded.
 - `experiment` also tracks a known constant positive exposure min(1, gross_limit) from each test start. It recomputes the same last winner at one extra bar of lag, an extra 5 bps, and one extra bar plus 10 bps. `market` describes the price prefix through the last completed fold. `stats` covers only concatenated test returns. `stress` alone uses the whole provided path.
 - `bootstrap` resamples contiguous circular blocks of realized net returns with replacement. The experiment uses 200 paths, block length min(5, test return count), seed 42 by default. Quantiles describe conditional variation assuming reusable local dependence. They omit selection uncertainty and structural breaks. Keep an untouched final segment, vary costs, compare adjacent parameter choices and check the worst fold. Repeatedly tuning on held-out results uses up their independence.
+
+## Selecting from a plateau
+
+The default `selection="best"` in `compare`, `walk_forward` and `experiment` picks the highest training score. `selection="plateau"` ranks by `neighbor_score`, the mean of a candidate's own score and the scores of its neighbours. A neighbour shares the name and all numeric parameters but one, with no other candidate between the two values of that parameter. `neighbors` counts the neighbours in the mean. A candidate without neighbours keeps its own score, so candidates with distinct names rank as under `best`. `plateau(rows)` re-ranks an existing `compare` result.
+
+```python
+from apthq.research import compare, grid
+from apthq.tools import read_csv
+
+p = read_csv("examples/market.csv")["close"][:121]
+rules = grid("momentum", window=[4, 6, 8, 12, 16, 24], threshold=[0, 0.003])
+costs = {"lag": 1, "fee_bps": 2}
+assert compare(p, rules, **costs)[0]["candidate"]["threshold"] == 0.003
+top = compare(p, rules, selection="plateau", **costs)[0]
+assert top["candidate"] == {"window": 8, "threshold": 0, "name": "momentum"}
+assert top["neighbors"] == 3 and top["neighbor_score"] < top["score"]
+```
+
+Grid spacing and range drive the result. Candidates on the edge of the grid have fewer neighbours. A high mean does not guarantee holdout performance, so keep the [final validation](audit.en.md). `audit`, `null_search` and `pbo` do not take this option. The idea of preferring a stable region over the peak follows the [public Frankfurt Hedgehogs write-up](https://github.com/HendrikMS/imc-prosperity-3). The neighbour-mean rule is this project's choice.
 
 ## Which intervals count?
 

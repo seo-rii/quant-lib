@@ -34,7 +34,7 @@ print(fixed["psr"], search["benchmark"], search["dsr"])
 
 `probabilistic_sharpe(changes, benchmark=0, risk_free=0)`는 상수가 아닌 비용 차감 후 단순 수익률 4개 이상과 구간당 무위험 수익률을 받습니다. 샤프 비율 S는 평균 초과수익률을 **표본** 표준편차로 나눕니다. 왜도 g와 피어슨 첨도 k는 표준화한 경험적 중심 모멘트입니다. 분모는 T이며 정규분포의 k는 3입니다. 표준오차는 √[(1−gS+(k−1)S²/4)/(T−1)]입니다. 기준 B에 대한 점수는 Φ((S−B)/SE)입니다. 우측 단측 p값은 수치 안정성을 위해 따로 계산합니다.
 
-`deflated_sharpe(changes, trial_sharpes, effective_trials=None, risk_free=0)`는 실력이 없다고 가정할 때의 기대 최대 샤프 비율을 기준으로 사용합니다. 선택한 전략까지 포함해 같은 표본·비용 조건에서 계산한 후보 전체의 **구간당** 샤프 비율을 넣습니다. performance에서 periods=1을 사용하세요. 유효 시행 수 N > 1, 후보 간 샤프 비율의 표본표준편차 s, γ ≈ 0.577216일 때 B ≈ s[(1−γ)Φ⁻¹(1−1/N)+γΦ⁻¹(1−1/(Ne))]입니다. 유효 시행이 한 번이거나 후보 간 분산이 0이면 B = 0입니다. dsr과 psr_zero를 비교하세요.
+`deflated_sharpe(changes, trial_sharpes, effective_trials=None, risk_free=0)`는 실력이 없다고 가정할 때의 기대 최대 샤프 비율을 기준으로 사용합니다. 선택한 전략까지 포함해 같은 표본·비용 조건에서 계산한 후보 전체의 **구간당** 샤프 비율을 넣습니다. performance에서 periods=1을 사용하세요. 유효 시행 수 N > 1, 후보 간 샤프 비율의 표본표준편차 s, γ ≈ 0.577216일 때 B ≈ s[(1−γ)Φ⁻¹(1−1/N)+γΦ⁻¹(1−1/(Ne))]입니다. 유효 시행이 한 번이거나 후보 간 분산이 0이면 B = 0입니다. effective_trials에는 1 이상 후보 수 이하의 실수를 넣을 수 있습니다. dsr과 psr_zero를 비교하세요.
 
 기본값은 모든 후보가 독립이라고 가정합니다. 근거가 있다면 1부터 전체 후보 수까지 정수로 유효 시행 수를 지정할 수 있습니다. 샤프 비율 목록만으로 의존성을 추정하지 않습니다. N이 작으면 최대값 근사 오차가 커질 수 있습니다. 두 점수는 수익률 모멘트가 안정적이고 시간상 독립이라는 가정 아래의 정규 근사입니다. 전략이 참일 사후확률이나 미래 성과 보장을 의미하지 않습니다.
 
@@ -68,3 +68,19 @@ assert test_budget(5, directions=2, windows=3)["family_size"] == 60
 `resolution_sufficient`는 요청한 B가 이 해상도를 만족하는지, `requested_feasible`은 요청한 B로 [페어 검정](pairs.ko.md)을 호출할 수 있는지 나타냅니다. `feasible`은 허용 범위 안에 임계값에 도달할 B가 존재하는지 표시합니다. 호출당 관측 수는 16~50,000개, 모의실험 횟수는 19~1,999회, 두 수의 곱은 200만 이하입니다. 자산이 14개여도 관측 수가 2,000개면 최대 1,000회여서 기각이 불가능합니다. 실행 전에 `warnings`를 확인하세요.
 
 해상도가 충분해도 검정력과 모형의 타당성은 따로 평가해야 합니다. Holm 보정은 각각 유효한 p값 사이의 의존을 허용합니다. 같은 시드와 같은 길이로 검정하면 모의 귀무분포가 같아 무관한 페어에서도 분포 추정 오차가 함께 움직입니다. 사전 정의한 검정을 빠짐없이 세고 기준 모형을 확인한 뒤 p값을 보기 전에 반복 수를 고정합니다.
+
+## 샤프 비율의 구간과 최소 실적 기간
+
+`sharpe_inference(changes, benchmark=0, risk_free=0, confidence=0.95, lags=0)`는 구간당 샤프 비율 S, PSR과 같은 표준오차 √[(1 − γ₃S + (γ₄ − 1)S²/4)/(T − 1)], 양측 정규 구간을 반환합니다. `min_track_record`는 S가 기준 S*보다 클 때 PSR이 confidence에 이르는 데 필요한 관측 수 1 + (1 − γ₃S + (γ₄ − 1)S²/4) × ratio × (z/(S − S*))²입니다. z는 단측 정규 분위수입니다. S가 기준 이하이면 null입니다. `track_record_met`은 현재 관측 수가 이 값 이상인지 나타냅니다.
+
+`lags`가 양수이면 수익률의 바틀렛 가중 장기분산 비율 `dependence_ratio` = 1 + 2Σ(1 − k/(lags+1))ρₖ의 제곱근을 표준오차에 곱해 `adjusted_standard_error`와 구간, z, PSR에 반영합니다. 평균 추정의 의존성만 반영하는 근사입니다. 음의 자기상관이면 비율이 1보다 작아 구간이 좁아집니다. 비율이 0 이하이면 오류입니다. 관측치는 4개 이상이어야 합니다.
+
+```python
+from apthq.multiple import sharpe_inference
+
+r = sharpe_inference([0.01, -0.02, 0.04, -0.01, 0.02, 0.01, 0.03, -0.01])
+assert round(r["sharpe"], 4) == 0.4166 and round(r["standard_error"], 4) == 0.3783
+assert r["interval"][0] < 0 < r["interval"][1] and not r["track_record_met"]
+```
+
+구간당 샤프 0.42도 관측치 8개로는 0과 구분되지 않습니다. 후보를 고른 뒤라면 [선택 보정](#구간별-샤프-비율)을 함께 보세요. 최소 실적 기간은 [Bailey와 López de Prado](https://www.risk.net/journal-risk/2223785/sharpe-ratio-efficient-frontier), 보고 항목 구성은 [López de Prado, Lipton, Zoonekynd](https://papers.ssrn.com/abstract=5520741)를 참고했습니다. 논문 전문의 수치를 대조하지는 않았습니다.

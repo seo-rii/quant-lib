@@ -42,9 +42,43 @@ def _pair_ols(y, x):
     return {"intercept": ym - beta * xm, "beta": beta, "residual_sd": sigma}, e
 
 
-def _pair_df(e):
-    # No constant or extra lag terms after the first-stage intercept regression.
+def _pair_adf(e, dx, lags):
+    """t-statistic of the lagged level with `lags` lagged changes as extra regressors."""
+    rows = [[e[t]] + [dx[t - i] for i in range(1, lags + 1)] for t in range(lags, len(dx))]
+    k = lags + 1
+    dof = len(rows) - k
+    if dof < 1:
+        raise ValueError("too few residuals for the requested lags")
+    # Solve the normal equations for the coefficients and the first inverse column.
+    a = [
+        [math.fsum(r[i] * r[j] for r in rows) for j in range(k)]
+        + [math.fsum(r[i] * y for r, y in zip(rows, dx[lags:])), float(i == 0)]
+        for i in range(k)
+    ]
+    for col in range(k):
+        pivot = max(range(col, k), key=lambda i: abs(a[i][col]))
+        if abs(a[pivot][col]) <= 1e-300:
+            raise ValueError("degenerate lagged residuals")
+        a[col], a[pivot] = a[pivot], a[col]
+        for i in range(k):
+            if i != col and a[i][col]:
+                f = a[i][col] / a[col][col]
+                a[i] = [x - f * y for x, y in zip(a[i], a[col])]
+    beta = [a[i][k] / a[i][i] for i in range(k)]
+    spread = a[0][k + 1] / a[0][0]
+    ss = math.fsum(
+        (y - math.fsum(b * v for b, v in zip(beta, r))) ** 2 for r, y in zip(rows, dx[lags:])
+    )
+    if ss <= 0 or spread <= 0:
+        raise ValueError("no variation left in residual changes")
+    return beta[0] / math.sqrt(ss / dof * spread)
+
+
+def _pair_df(e, lags=0):
+    # No constant after the first-stage intercept regression.
     dx = [b - a for a, b in zip(e, e[1:])]
+    if lags:
+        return _pair_adf(e, dx, lags)
     xx = math.fsum(v * v for v in e[:-1])
     if not xx:
         raise ValueError("degenerate lagged residuals")
@@ -55,11 +89,12 @@ def _pair_df(e):
     return gamma * math.sqrt(xx * (len(dx) - 1) / ss)
 
 
-def engle_granger(y, x, simulations=199, seed=42):
+def engle_granger(y, x, simulations=199, seed=42, lags=0):
     """Two-stage residual test with a simulated no-cointegration reference.
 
     Fit an intercept and log-X slope to log Y. Refit BOTH regressions on
     each independent pair of driftless Gaussian random walks of the same length.
+    lags adds that many lagged residual changes, for serially correlated increments.
     """
     n = len(y)
     if (
@@ -69,9 +104,11 @@ def engle_granger(y, x, simulations=199, seed=42):
         or type(seed) is not int
     ):
         raise ValueError("integer seed, 19..1999 simulations, length × simulations <= 2M")
+    if type(lags) is not int or not 0 <= lags <= min(12, (n - 4) // 2):
+        raise ValueError("lags must be an integer from 0 to min(12, (length - 4) // 2)")
     ly, lx = _pair_logs(y, x, n)
     model, e = _pair_ols(ly, lx)
-    stat = _pair_df(e)
+    stat = _pair_df(e, lags)
     rng = random.Random(seed)
 
     def walk():
@@ -80,7 +117,7 @@ def engle_granger(y, x, simulations=199, seed=42):
             sample.append(sample[-1] + rng.gauss(0, 1))
         return sample
 
-    null = sorted(_pair_df(_pair_ols(walk(), walk())[1]) for _ in range(simulations))
+    null = sorted(_pair_df(_pair_ols(walk(), walk())[1], lags) for _ in range(simulations))
     count = sum(v <= stat for v in null)
     return {
         **model,
@@ -90,7 +127,7 @@ def engle_granger(y, x, simulations=199, seed=42):
         "critical_05": null[(simulations + 1) // 20 - 1],
         "simulations": simulations,
         "seed": seed,
-        "adf_lags": 0,
+        "adf_lags": lags,
         "null": "independent driftless Gaussian log random walks",
     }
 

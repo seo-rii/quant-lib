@@ -105,11 +105,14 @@ def replay(
         raise ValueError("expected rectangular positive prices")
     if any(
         len(row) != size
-        or (long_only and min(row) < 0)
+        or (long_only and min(row) < -1e-12)
         or math.fsum(map(abs, row)) > gross_limit + 1e-12
         for row in path
     ):
         raise ValueError("invalid weight dimension, short or gross exposure")
+    if long_only:
+        # Rounding dust from summed sleeves is not a short position.
+        path = [[max(0.0, x) for x in row] for row in path]
     params = _cost_params(
         size, fee_bps, buy_fee_bps, sell_fee_bps, slippage_bps, impact_bps_at_adv, adv
     )
@@ -127,8 +130,15 @@ def replay(
             continue
         goal = path[t - lag] if t >= lag else zero
         trade = math.fsum(abs(x - y) for x, y in zip(goal, before))
-        if trade <= band and sum(map(abs, before)) <= gross_limit:
-            goal, trade = before, 0.0
+        if trade <= band:
+            held = math.fsum(map(abs, before))
+            if held <= gross_limit + 1e-12:
+                goal, trade = before, 0.0
+            else:
+                # Costs or drift lifted exposure above the limit. Trim to the
+                # limit only, so the band still suppresses the full rebalance.
+                goal = [x * (gross_limit / held) for x in before]
+                trade = held - gross_limit
         commission, moving = _fill_cost(
             (x - y for x, y in zip(goal, before)), equity[-1], params
         )

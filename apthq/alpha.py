@@ -217,6 +217,8 @@ def factor_experiment(
         if active == 0:
             total = [0.0] * m
         nominal = [x / holding for x in total]
+        if long_only:
+            nominal = [max(0.0, x) for x in nominal]
         # Uniform scaling retains neutrality. Excess capital stays in cash.
         scale = cap / max(cap, max(map(abs, nominal)))
         path.append([x * scale for x in nominal])

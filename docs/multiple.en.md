@@ -34,7 +34,7 @@ Do not assume that correlated strategy variants satisfy the BH condition. For ar
 
 `probabilistic_sharpe(changes, benchmark=0, risk_free=0)` uses at least four nonconstant net simple returns and a per-bar risk-free return. Sharpe S divides mean excess return by **sample** standard deviation. Skewness g and Pearson kurtosis k use standardized empirical central moments (divisor T, Gaussian k = 3). Standard error is √[(1−gS+(k−1)S²/4)/(T−1)]. Given benchmark B the score is Φ((S−B)/SE). The one-sided upper-tail p-value is computed separately for numerical stability.
 
-`deflated_sharpe(changes, trial_sharpes, effective_trials=None, risk_free=0)` substitutes a zero-skill expected maximum benchmark. Supply all trial Sharpe ratios including the selected one on the same sample, cost assumptions and **per-bar** units. Use periods=1 in performance. For effective count N > 1 and cross-trial sample deviation s, B ≈ s[(1−γ)Φ⁻¹(1−1/N)+γΦ⁻¹(1−1/(Ne))], γ ≈ 0.577216. One effective trial or zero dispersion gives B = 0. Compare dsr with psr_zero.
+`deflated_sharpe(changes, trial_sharpes, effective_trials=None, risk_free=0)` substitutes a zero-skill expected maximum benchmark. Supply all trial Sharpe ratios including the selected one on the same sample, cost assumptions and **per-bar** units. Use periods=1 in performance. For effective count N > 1 and cross-trial sample deviation s, B ≈ s[(1−γ)Φ⁻¹(1−1/N)+γΦ⁻¹(1−1/(Ne))], γ ≈ 0.577216. One effective trial or zero dispersion gives B = 0. effective_trials accepts any real number from 1 to the trial count. Compare dsr with psr_zero.
 
 The default treats all trials as independent. A justified integer effective count between one and the full count can be supplied. The function cannot infer dependence from a list of Sharpes. The maximum approximation can be inaccurate for small N. Both scores rely on stable return moments and independence over time. They are normal approximations, with no posterior interpretation or future performance guarantee.
 
@@ -68,3 +68,19 @@ For n assets the unordered pair count is n(n−1)/2. Multiply by regression dire
 `resolution_sufficient` checks the requested B against this floor. `requested_feasible` checks the [pair test](pairs.en.md) limits for the requested B. `feasible` means **some** allowed B reaches the cutoff. Each call requires 16–50,000 observations, 19–1,999 simulations and observations × B ≤ 2 million. For 14 assets and 2,000 observations the cap falls to 1,000 and rejection becomes impossible. Inspect `warnings` before spending the budget.
 
 Resolution alone says nothing about power or model validity. Holm permits dependence among valid p-values. Reusing the same seed and length creates a common simulated null distribution for these tests. Its estimation errors co-move, even across unrelated pairs. Count every prespecified test, check the reference model and fix the simulation budget before looking at p-values.
+
+## Sharpe interval and minimum track record
+
+`sharpe_inference(changes, benchmark=0, risk_free=0, confidence=0.95, lags=0)` returns the per-interval Sharpe S, the PSR standard error √[(1 − γ₃S + (γ₄ − 1)S²/4)/(T − 1)] and a two-sided normal interval. When S exceeds the benchmark S*, `min_track_record` is the observation count at which PSR reaches the confidence level, 1 + (1 − γ₃S + (γ₄ − 1)S²/4) × ratio × (z/(S − S*))² with the one-sided normal quantile z. It is null otherwise. `track_record_met` compares it with the current count.
+
+A positive `lags` multiplies the standard error by the square root of `dependence_ratio` = 1 + 2Σ(1 − k/(lags+1))ρₖ, the Bartlett long-run variance ratio of the returns. The result feeds `adjusted_standard_error`, the interval, z and PSR. This approximates dependence in the mean only. Negative autocorrelation gives a ratio below one and a narrower interval. A nonpositive ratio is an error. At least four observations are required.
+
+```python
+from apthq.multiple import sharpe_inference
+
+r = sharpe_inference([0.01, -0.02, 0.04, -0.01, 0.02, 0.01, 0.03, -0.01])
+assert round(r["sharpe"], 4) == 0.4166 and round(r["standard_error"], 4) == 0.3783
+assert r["interval"][0] < 0 < r["interval"][1] and not r["track_record_met"]
+```
+
+A per-interval Sharpe of 0.42 is indistinguishable from zero on eight observations. After choosing among candidates also read the [selection adjustment](#per-interval-sharpe). The minimum track record follows [Bailey and López de Prado](https://www.risk.net/journal-risk/2223785/sharpe-ratio-efficient-frontier). The reported fields follow [López de Prado, Lipton and Zoonekynd](https://papers.ssrn.com/abstract=5520741). The papers' numerical examples were not reproduced.

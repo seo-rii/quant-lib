@@ -30,7 +30,7 @@ print(out["stats"]["total_return"])
 비중은 **거래 직전** 순자산 대비 부호 있는 명목금액입니다. 양수는 매수 포지션입니다. 가격 T개와 목표 T개를 넣으면 초기값 1을 포함한 자산 T개, 수익률·회전율·보유 비중 각각 T−1개를 반환합니다. 모두 과거부터 현재 순서입니다. 1bp는 0.0001입니다.
 
 1. 종가 t에서 t−lag의 목표를 적용합니다. 그전에는 현금입니다. 기본 `lag=1`은 다음 종가에 체결합니다. 0은 관측 가격에 즉시 체결할 수 있다는 가정입니다. 마지막 가격은 평가와 청산에만 씁니다.
-2. 가격 변동을 반영한 기존 비중 v, 목표 w에 대해 회전율 u는 Σ|w−v|입니다. +1에서 −1로 바꾸면 2를 거래합니다. u가 `band` 이하이고 v가 총노출 한도 안이면 거래하지 않습니다. `gross_limit` 또는 `long_only`를 위반한 목표는 거부합니다. 단일 자산 이름 기반 전략 도구는 매수 전용이면 음수 목표를 0으로 바꿉니다.
+2. 가격 변동을 반영한 기존 비중 v, 목표 w에 대해 회전율 u는 Σ|w−v|입니다. +1에서 −1로 바꾸면 2를 거래합니다. u가 `band` 이하이고 v가 총노출 한도 안이면 거래하지 않습니다. u가 `band` 이하인데 비용이나 가격 변동으로 v의 총노출이 한도를 넘었다면 목표로 되돌리지 않고 v를 한도까지만 비례 축소합니다. `gross_limit` 또는 `long_only`를 위반한 목표는 거부합니다. 단일 자산 이름 기반 전략 도구는 매수 전용이면 음수 목표를 0으로 바꿉니다.
 3. 종목별 다음 가격을 현재 가격으로 나눈 Rᵢ에 대해 평가액 비중 hᵢ = wᵢRᵢ입니다. 기본 `liquidate=True`에서는 마지막 구간 u에 Σ|h|를 더합니다. 기본 대칭 비용 모델의 수익률은 Σ(h−w)에서 u × (fee_bps + slippage_bps)/10,000과 Σmax(−w,0) × borrow_bps/10,000을 뺀 값입니다. 대차 비용은 **구간당** 적용합니다. 세 비용의 기본값은 0입니다.
 4. 순자산에 1+수익률을 곱합니다. h를 같은 값으로 나누면 다음 구간 v가 됩니다. 손실이 100%에 이르면 거래를 중단하고 순자산을 0으로 고정하며 `bankrupt_at`에 시점을 남깁니다. `trading_cost`·`borrow_cost`는 초기 순자산 단위로 누적한 금액입니다. `trade_bars`는 청산을 포함해 회전율이 1e−12를 넘는 구간 수입니다.
 
@@ -42,6 +42,25 @@ print(out["stats"]["total_return"])
 - `walk_forward`는 매번 과거 학습 구간을 `test`만큼 늘립니다. 신호는 점수에서 제외한 간격까지 이미 관측한 가격으로 준비할 수 있습니다. 후보 선정 전에는 주문할 수 없어 첫 체결은 max(start, train_end + lag) 이후입니다. 각 검증 구간은 현금으로 시작하고 끝에 청산 비용을 반영합니다. 구간 수익률을 이어 복리로 계산하며 파산하면 중단합니다. 마지막에 길이가 모자라 남은 구간 수는 `unused_bars`입니다.
 - `experiment`는 검증 시작 때부터 미리 고정한 min(1, gross_limit) 비중과 비교합니다. 마지막 구간에서 같은 후보를 한 구간 지연, 비용 5bp 추가, 한 구간 지연과 비용 10bp 추가 조건으로 재평가합니다. `market`은 마지막 검증 종점까지의 시장 전체 진단이고 `stats`는 검증 수익률만 합친 결과입니다. `stress` 단독 호출은 입력 전체를 평가합니다.
 - `bootstrap`은 이미 계산한 순수익률에서 연속된 블록을 원형으로 이어 복원 추출합니다. 실험 기본값은 200회, 블록 크기 min(5, 검증 수익률 개수), 시드 42입니다. 분위수는 근처 관측값 간 의존성이 반복된다는 조건의 변동 폭입니다. 전략 선택의 불확실성과 시장 구조 변화는 반영하지 않습니다. 최종 구간을 따로 남겨 두고, 비용과 매개변수를 조금씩 바꾸고 최악의 구간을 살펴보세요. 검증 결과를 반복해서 보며 조정하면 독립성이 사라집니다.
+
+## 평평한 영역에서 고르기
+
+`compare`, `walk_forward`, `experiment`의 기본값 `selection="best"`는 학습 점수가 가장 높은 후보를 고릅니다. `selection="plateau"`는 후보마다 자기 점수와 인접 후보 점수의 평균인 `neighbor_score`를 구해 그 값으로 정렬합니다. 인접 후보는 이름이 같고 수치 인자 하나만 다르며 그 인자 값 사이에 다른 후보가 없는 후보입니다. `neighbors`는 평균에 들어간 인접 후보 수입니다. 인접 후보가 없으면 자기 점수를 그대로 씁니다. 따라서 이름이 서로 다른 후보만 있으면 `best`와 같은 순서입니다. `plateau(rows)`를 직접 호출해 `compare` 결과를 다시 정렬할 수도 있습니다.
+
+```python
+from apthq.research import compare, grid
+from apthq.tools import read_csv
+
+p = read_csv("examples/market.csv")["close"][:121]
+rules = grid("momentum", window=[4, 6, 8, 12, 16, 24], threshold=[0, 0.003])
+costs = {"lag": 1, "fee_bps": 2}
+assert compare(p, rules, **costs)[0]["candidate"]["threshold"] == 0.003
+top = compare(p, rules, selection="plateau", **costs)[0]
+assert top["candidate"] == {"window": 8, "threshold": 0, "name": "momentum"}
+assert top["neighbors"] == 3 and top["neighbor_score"] < top["score"]
+```
+
+격자 간격과 범위가 결과를 좌우합니다. 격자 가장자리의 후보는 인접 후보가 적습니다. 평균이 높아도 검증 구간의 성과를 보장하지 않으므로 [최종 검증](audit.ko.md)은 그대로 수행하세요. `audit`, `null_search`, `pbo`는 이 옵션을 받지 않습니다. 최고점 대신 안정된 영역을 고른다는 발상은 [Frankfurt Hedgehogs의 공개 글](https://github.com/HendrikMS/imc-prosperity-3)에서 참고했고 인접 평균 규칙은 이 프로젝트에서 정했습니다.
 
 ## 평가에 쓰는 구간
 

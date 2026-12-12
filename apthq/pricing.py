@@ -100,6 +100,10 @@ def iv_diagnostics(
             vol = midpoint
             bisections += 1
             previous_error = math.inf
+    # One ulp of the quote moves the estimate by this much volatility.
+    resolution = math.ulp(price) / vega if vega > 0 else math.inf
+    if resolution > 1e-6 and reason not in ("max_iterations", "machine_precision"):
+        reason = "flat_price"
     return {
         "vol": vol,
         "model_price": result["price"],
@@ -111,7 +115,8 @@ def iv_diagnostics(
         "newton_steps": newton_steps,
         "bisections": bisections,
         "stop_reason": reason,
-        "converged": reason not in ("max_iterations", "machine_precision"),
+        "vol_resolution": resolution if math.isfinite(resolution) else None,
+        "converged": reason not in ("max_iterations", "machine_precision", "flat_price"),
         "price_within_tolerance": abs(residual) <= price_tol,
     }
 
