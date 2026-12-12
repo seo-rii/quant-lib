@@ -36,3 +36,29 @@ assert abs(ou_fit(spread, dt=2)["half_life"] - 2) < 1e-9
 ## 참고 자료
 
 로컬 Udemy *Algorithmic Trading & Time Series Analysis in Python and R* 강좌 1422920의 15~18절·24절 노트와 `kaist/lect/docs/quant/02_statistics_and_timeseries.md`의 AR(1)·OU 부분을 참고했습니다. 오차를 먼저 추정하는 방식은 [Hannan과 Rissanen의 1982년 연구](https://doi.org/10.1093/biomet/69.1.81)를 참고해 표준 라이브러리로 직접 구현했습니다.
+
+## 표본 외 예측과 불확실성 진단
+
+```python
+from apthq.autoreg import arima_forecast, arima_test, ou_path, ou_sensitivity
+
+x = ou_path(10, 10, 0.1, 0.05, steps=200)
+model = arima_forecast(x[:140], steps=3, lags=8, confidence=0.95)
+study = arima_test(x, train=140, horizon=3, lags=8)
+assert study["test"] == 59
+assert study["scores"]["arima"]["first_forecast"] == model["forecast"][2]
+print(study["scores"], study["diagnostics"])
+print(ou_sensitivity(x[:140], [40, 80, 140]))
+```
+
+1. `arima_forecast`는 입력과 같은 단위로 정규분포 양측 예측구간 `lower`와 `upper`를 반환합니다. h시점 뒤 분산은 추정한 오차 분산에 0에서 h−1까지 충격반응 제곱합을 곱합니다. AR·MA 계수로 충격반응을 계산하고 d번 누적해 원래 수준으로 복원합니다. confidence는 기본 0.95이고 0.5 초과 1 미만입니다. 추정한 모수를 고정하고 오차가 서로 무상관이며 분산이 일정한 정규분포라고 가정합니다.
+2. `arima_test`는 처음 `train`개 수준값으로 한 번 적합합니다. 매 시점 h개 뒤를 예측하고 관측값을 하나씩 공개하며 시차 값과 **한 시점 뒤** 예측 오차를 갱신합니다. N개 관측값에서 모든 방법을 같은 목표 날짜 N − train − h + 1개로 평가합니다. 학습 관측값이 3개 이상이고 시차 회귀에도 충분해야 합니다. h는 1~512이고 예측 횟수 × h × (1+p+q)는 300만 이하입니다.
+3. 기준선은 마지막 값 유지(`naive`), 지금까지의 평균 변화량을 h배만큼 연장(`drift`), 관측 수준값 평균(`mean`)입니다. 점예측은 매번 당시까지의 자료를 쓰고 예측구간 폭은 학습 시점 추정치로 고정합니다. 학습 관측값이 n개일 때 기준선별 반폭은 정규분포 임계값에 각각 변화량의 제곱평균제곱근 × √h, 변화량 표본 표준편차 × √(h × (1 + h/(n−1))), 수준값 표본 표준편차 × √(1 + 1/n)을 곱합니다. 기준선마다 가정이 다릅니다. MAE·RMSE·반폭·실제 포함률 `coverage`를 함께 비교하세요. 예측 구간은 겹칠 수 있습니다.
+4. 두 함수 모두 `diagnostics`를 반환합니다. 단독 검사는 `arima_diagnostics(ar, ma, residuals, lags=10)`로 합니다. 차분 후 계열의 1 − ΣφᵢLⁱ와 1 + ΣθᵢLⁱ에 Schur 역방향 재귀를 적용합니다. 모든 반사계수 절댓값이 1 미만이어야 통과합니다. 배열은 높은 차수부터 최초 실패까지 기록합니다. 안정성 또는 가역성이 깨지면 표시하고 자동 재적합하지 않습니다. 장기 예측 전에 경계값 근처의 계수를 확인하세요. [ARIMA 모형 조건](https://otexts.com/fpp3/arima.html)을 참고하세요.
+5. `residual_acf`는 학습 잔차 n개에 대해 1부터 m = min(lags, n−1)까지의 자기상관입니다. lags는 1~60입니다. [Ljung–Box 통계량](https://www.statsmodels.org/stable/generated/statsmodels.stats.diagnostic.acorr_ljungbox.html)은 n(n+2) Σ rₖ²/(n−k)이며 근사 카이제곱 분포의 자유도는 m−p−q입니다. 자유도가 양수가 아니거나 자기상관이 정의되지 않으면 p값은 null입니다. p값이 커도 독립성을 단정할 수 없습니다. [예측 기준선과 구간 진단](https://otexts.com/fpp3/toolbox.html)도 참고하세요.
+
+## OU 민감도
+
+`ou_sensitivity(values, windows, dt=1, confidence=0.95)`에 해당 시점까지의 자료를 넣습니다. 끝점이 같은 최근 관측 창 1~24개를 지정하고 창마다 최소 4개 값을 사용합니다. 각 창의 φ, 반감기, 경고 표시를 비교하세요. Wald 구간에서 기울기 표준오차는 회귀 오차 표준편차를 직전 관측값의 평균 중심화 제곱합의 제곱근으로 나눕니다. OU 정의역 안의 구간 끝점만 시간 단위로 바꿉니다. 정의역을 벗어난 끝점은 null이고 직전 값이 모두 같으면 별도 상태로 표시합니다.
+
+`near_unit`은 추정치가 1에서 0.02 이내이거나 구간이 1을 포함할 때 켜집니다. dt = 1에서 φ가 0.98에서 0.99로 변하면 반감기는 약 34에서 69구간으로 늘어납니다. 이 구간은 민감도 확인용입니다. 단위근 근처에서는 정규근사가 크게 빗나갈 수 있습니다. 관측 시각이 불규칙하면 경과 시간을 반영하는 전이 모형을 쓰거나 타당한 등간격 격자로 맞추세요. 구조변화가 있으면 이전 체제가 계속된다고 가정하지 말고 변화 전후 학습 창을 비교하세요. [페어 예제](pairs.ko.md)에 구조변화 시나리오가 있습니다.

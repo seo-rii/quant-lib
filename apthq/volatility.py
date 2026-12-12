@@ -1,10 +1,13 @@
 """Conditional variance for zero-mean returns, computed after each observation.
+QLIKE and proxy error, online preparation reading:
+https://public.econ.duke.edu/~ap172/Patton_vol_proxies_JoE_2011.pdf
+Residual diagnostics: https://otexts.com/fpp3/toolbox.html
 References: local Quant 2, Udemy Time Series Analysis in Python 77/94,
 https://arch.readthedocs.io/en/stable/univariate/univariate_volatility_modeling.html
 """
 
 import math
-from statistics import fmean
+from statistics import NormalDist, fmean
 
 from .indicators import rolling_std
 from .metrics import _numbers, returns
@@ -62,12 +65,116 @@ def fit_garch(changes):
     return best
 
 
-def volatility_test(prices, train, window=20, decay=0.94, fit=True, alpha=0.05, beta=0.90):
+def _ts_acf(values, lags):
+    """Sample ACF, lags 1..min(lags,n-1). Flat series have undefined correlations."""
+    if type(lags) is not int or not 1 <= lags <= 60:
+        raise ValueError("lags must be an integer from 1 to 60")
+    n = len(values)
+    count = min(lags, n - 1)
+    low, high = min(values), max(values)
+    if low == high:
+        return [None] * count
+    pivot = 0 if low < 0 < high else low
+    scale = max(pivot - low, high - pivot)
+    normalized = [(v - pivot) / scale for v in values]
+    mean = fmean(normalized)
+    centered = [x - mean for x in normalized]
+    ss = math.fsum(x * x for x in centered)
+    return [
+        math.fsum(centered[i] * centered[i - k] for i in range(k, n)) / ss
+        for k in range(1, count + 1)
+    ]
+
+
+def _ts_confidence(confidence):
+    if not 0.5 < _numbers([confidence])[0] < 1:
+        raise ValueError("confidence must be between 0.5 and 1")
+    # Lower-tail evaluation avoids rounding (1 + confidence)/2 to 1.
+    return -NormalDist().inv_cdf((1 - confidence) / 2)
+
+
+def _variance_score(residuals, forecasts, floor, confidence):
+    bounded = [max(h, floor) for h in forecasts]
+    squares = _numbers(r * r for r in residuals)
+    errors = [h - y for h, y in zip(forecasts, squares)]
+    losses = _numbers(math.log(h) + y / h for h, y in zip(bounded, squares))
+    z = _numbers(r / math.sqrt(h) for r, h in zip(residuals, bounded))
+    threshold = NormalDist().inv_cdf(1 - confidence)
+    exceedances = sum(x < threshold for x in z)
+    n = len(z)
+    return {
+        "count": n,
+        "rmse": math.sqrt(fmean(_numbers(e * e for e in errors))),
+        "mae": fmean(map(abs, errors)),
+        "qlike": fmean(losses),
+        "floored": sum(h < floor for h in forecasts),
+        "exceedances": exceedances,
+        "exceedance_rate": exceedances / n,
+        "expected_rate": 1 - confidence,
+        "coverage_gap": (1 - exceedances / n) - confidence,
+    }, z
+
+
+def variance_diagnostics(
+    residuals, forecasts, lags=10, confidence=0.95, subperiods=2, variance_floor=1e-12
+):
+    """Score already aligned one-period forecasts against held-out signed residuals.
+
+    Forecast h[t] must be known before residual[t]. Zero realized variance is valid:
+    QLIKE uses log(max(h, floor)) + r²/max(h, floor), omitting all proxy-only terms.
+    """
+    if type(subperiods) is not int or not 1 <= subperiods <= 12:
+        raise ValueError("subperiods must be an integer from 1 to 12")
+    _ts_confidence(confidence)
+    if _numbers([variance_floor])[0] <= 0:
+        raise ValueError("positive variance floor required")
+    if not (len(residuals) == len(forecasts) <= 50000):
+        raise ValueError("need matching input lengths up to 50000")
+    residuals, forecasts = _numbers(residuals), _numbers(forecasts)
+    if min(forecasts) < 0:
+        raise ValueError("negative variance forecast")
+    summary, z = _variance_score(residuals, forecasts, variance_floor, confidence)
+    n = len(z)
+    parts = min(n, subperiods)
+    rows = []
+    for part in range(parts):
+        a, b = part * n // parts, (part + 1) * n // parts
+        scores, _ = _variance_score(residuals[a:b], forecasts[a:b], variance_floor, confidence)
+        rows.append({"start": a, "stop": b, **scores})
+    return {
+        **summary,
+        "confidence": confidence,
+        "variance_floor": variance_floor,
+        "standardized_mean": fmean(z),
+        "standardized_mean_square": fmean(v * v for v in z),
+        "acf": _ts_acf(z, lags),
+        "squared_acf": _ts_acf([v * v for v in z], lags),
+        "subperiods": rows,
+    }
+
+
+def volatility_test(
+    prices,
+    train,
+    window=20,
+    decay=0.94,
+    fit=True,
+    alpha=0.05,
+    beta=0.90,
+    lags=10,
+    confidence=0.95,
+    subperiods=2,
+    variance_floor=1e-12,
+):
     """Hold out every return after train. Compare next-interval squared log return errors."""
+    if len(prices) > 50001 or type(fit) is not bool:
+        raise ValueError("limit 50000 intervals, fit must be boolean")
     xs = returns(prices, log=True)
     if type(train) is not int or type(window) is not int or not 2 <= window <= train < len(xs):
         raise ValueError("need 2 <= window <= train < number of returns")
     initial = fmean(r * r for r in xs[:train])
+    if not initial:
+        raise ValueError("training log returns cannot all be zero")
     if fit:
         model = fit_garch(xs[:train])
         alpha, beta = model["alpha"], model["beta"]
@@ -79,12 +186,10 @@ def volatility_test(prices, train, window=20, decay=0.94, fit=True, alpha=0.05, 
     }
     scores = {}
     for key, path in paths.items():
-        errors = [path[i - 1] - xs[i] ** 2 for i in range(train, len(xs))]
-        scores[key] = {
-            "rmse": math.sqrt(fmean(e * e for e in errors)),
-            "mae": fmean(map(abs, errors)),
-            "next_sigma": math.sqrt(path[-1]),
-        }
+        scores[key] = variance_diagnostics(
+            xs[train:], path[train - 1 : -1], lags, confidence, subperiods, variance_floor
+        )
+        scores[key]["next_sigma"] = math.sqrt(path[-1])
     return {
         "train": train,
         "test": len(xs) - train,

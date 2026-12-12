@@ -22,3 +22,28 @@ print(garch_variance(x, initial=0.0001, omega=0.000005)[-1])
 검증 MAE와 RMSE는 **새 관측 전** 예측한 분산과 실제 수익률 제곱의 차이로 계산합니다. `next_sigma`는 마지막 관측 후 다음 한 구간의 표준편차입니다. 시간 간격을 통일하고 같은 예측 구간에서 비교한 뒤 비중을 조절하세요.
 
 CSV의 날짜가 일/월/연도 순이면 CLI 또는 MCP 시작 시 `--csv`와 함께 `--time-format '%d/%m/%Y'`를 줍니다. 시각까지 있으면 `--time-format '%d.%m.%Y %H:%M:%S.%f'`처럼 지정하세요. 첫 열에 `Gmt time`이나 `datetime`도 허용합니다. Python은 `read_csv(path, time_format=...)`로 읽습니다. 시간은 엄격히 증가해야 하며 정렬·재표본추출은 자동으로 하지 않습니다. `@Close`, `@Volume` 등 열 이름은 대소문자를 구분합니다.
+
+## 표본 외 손실과 꼬리 위험 진단
+
+```python
+from apthq.volatility import variance_diagnostics
+
+v = variance_diagnostics(
+    residuals=[0, -0.02, 0.01, 0.004],
+    forecasts=[0, 0.0001, 0.0001, 0.0001],
+    confidence=0.95, lags=2, subperiods=2
+)
+assert v["floored"] == 1 and v["exceedances"] == 1
+assert v["subperiods"][1]["start"] == 2
+```
+
+직접 호출할 때는 i번째 잔차를 보기 **전에** 추정한 분산을 i번째 칸에 넣습니다. 예를 들어 `x[train:]`과 `ewma_path[train-1:-1]`을 짝지으세요. 분산 경로의 마지막 값은 아직 관측되지 않은 시점의 예측입니다. `volatility_test`는 이 정렬을 자동으로 수행합니다. 두 함수 모두 최대 50,000구간을 지원합니다.
+
+| 출력 | 계산법과 활용법 |
+| --- | --- |
+| `qlike`, `floored` | H = max(h, variance_floor)로 두고 log(H) + r²/H의 평균을 구합니다. 같은 표본과 단위에서는 작을수록 좋습니다. 잔차가 0이면 log(H)만 더합니다. 대용변수에만 의존하는 항은 생략하므로 값이 음수일 수도 있습니다. 예측 분산이 양의 하한(기본 1e−12)보다 작은 횟수를 셉니다. 음의 분산은 거부하며 MAE와 RMSE에는 원래 h를 씁니다. |
+| `acf`, `squared_acf` | z = r/√H와 z²의 1시차부터 min(lags, n−1)시차까지의 자기상관입니다. lags는 1~60, 기본 10입니다. 상수 계열의 값은 null입니다. z²에 자기상관이 남으면 변동성 구조를 더 점검하세요. `standardized_mean`과 `standardized_mean_square`가 각각 0과 1에 가까운지도 봅니다. |
+| `exceedances`, `exceedance_rate`, `expected_rate` | z가 표준정규분포의 1 − confidence 분위수보다 작은 횟수와 비율을 구해 명목 확률과 비교합니다. 손실 방향 단측 점검입니다. `coverage_gap`은 1 − 실제 초과율 − confidence입니다. confidence는 0.5 초과 1 미만입니다. |
+| `subperiods` | 시간순으로 길이가 거의 같은 구간으로 나눕니다. 지정 범위는 1~12, 기본값은 2이며 표본 수를 넘지 않습니다. [start, stop)은 검증 수익률 기준 위치입니다. 각 구간에서 원래 예측값으로 QLIKE, 하한 적용 수, 오차와 초과율을 계산합니다. 검증 중 모수는 다시 추정하지 않습니다. |
+
+로그수익률 제곱은 잡음이 큰 분산 대용변수입니다. [Patton(2011)](https://public.econ.duke.edu/~ap172/Patton_vol_proxies_JoE_2011.pdf)은 대용변수에 오차가 있을 때의 예측 비교를 다룹니다. 모형별로 **같은 관측값**과 하한을 사용하세요. 하한 적용 횟수가 많으면 하한을 바꿔 민감도를 확인하세요. 평균 QLIKE가 좋아져도 손실이 몰리거나 초과율이 나빠질 수 있습니다. 꼬리가 두껍거나 관측값이 종속적이면 특히 짧은 구간에서 정규분포 기준이 부정확할 수 있습니다. [Forecasting: Principles and Practice의 잔차 진단](https://otexts.com/fpp3/toolbox.html)도 참고하세요.
