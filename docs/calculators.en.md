@@ -39,7 +39,7 @@ Each level is [positive price, positive integer units]. Sort bids strictly desce
 
 1. **take** — hit opposite levels, nearest first, that beat the reference by at least `take_edge` and by more than zero.
 2. **clear** — with `clear` set and expected inventory beyond it after step 1, unwind the excess at levels at or above fair for sells, at or below for buys. Skew is not applied here.
-3. **make** — round the reference minus or plus `make_edge` to the tick on the safe side. If same-side liquidity rests behind that price, step only one tick ahead of the best of it. Stay at least one tick away from the remaining opposite quotes.
+3. **make** — round the reference minus or plus `make_edge` to the tick on the safe side. A rounded price equal to the reference moves one tick away. If the best same-side level rests behind that price, step only one tick ahead of it. If that level sits at or ahead of the price, the quote stays at the price. Stay at least one tick away from the remaining opposite quotes.
 
 Total buys never exceed limit − position and total sells never exceed limit + position, so any combination of fills keeps inventory inside `position_range`. `quote_size` caps each resting order. Price comparisons use exact decimals. Either side of the book may be empty. Fill probability, queue position, fees and other open orders are ignored. Where orders persist across steps, check outstanding quantity with [post_only_quote](making.en.md).
 

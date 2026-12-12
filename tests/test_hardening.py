@@ -69,6 +69,11 @@ class Fixes(unittest.TestCase):
         mid = deflated_sharpe(changes, trials, 2.5)["z"]
         high = deflated_sharpe(changes, trials, 3)["z"]
         self.assertTrue(high < mid < low)
+        # Counts just above one must not lower the hurdle below the single-trial case.
+        single = deflated_sharpe(changes, trials, 1)
+        for near in (1.0001, 1.2):
+            result = deflated_sharpe(changes, trials, near)
+            self.assertEqual((result["benchmark"], result["dsr"]), (0.0, single["dsr"]))
         for bad in (0.5, 4.5, True, "2"):
             with self.assertRaises(ValueError):
                 deflated_sharpe(changes, trials, bad)
@@ -285,6 +290,17 @@ class Additions(unittest.TestCase):
             rows(decimal),
             [("take", "buy", 100.2, 7), ("make", "buy", 100.2, 3), ("make", "sell", 100.4, 10)],
         )
+        # A zero edge on a grid reference still leaves the two quotes apart.
+        for book in (([[9999, 3]], [[10001, 4]]), ([], [])):
+            flat = quote_plan(*book, 10000, 0, 10, make_edge=0)
+            self.assertEqual((flat["bid"]["price"], flat["ask"]["price"]), (9999.0, 10001.0))
+        half = quote_plan([[9999, 3]], [[10000, 4]], 9999.5, 0, 10, make_edge=0)
+        self.assertEqual((half["bid"]["price"], half["ask"]["price"]), (9999.0, 10000.0))
+        # A level resting at or ahead of the edge price does not push the quote back.
+        joined = quote_plan([[9999, 3], [9990, 30]], [[10001, 4]], 10000, 0, 10)
+        self.assertEqual(joined["bid"]["price"], 9999.0)
+        ahead = quote_plan([[9999, 3], [9990, 30]], [[10003, 4]], 10000, 0, 10, make_edge=2)
+        self.assertEqual((ahead["bid"]["price"], ahead["ask"]["price"]), (9998.0, 10002.0))
         empty = quote_plan([], [], 10000, 0, 5)
         self.assertEqual((empty["bid"]["price"], empty["ask"]["price"]), (9999.0, 10001.0))
         rng = random.Random(5)
@@ -297,7 +313,7 @@ class Additions(unittest.TestCase):
             plan = quote_plan(
                 bid_side,
                 ask_side,
-                mid + rng.uniform(-3, 3),
+                mid + rng.choice([0, 1, rng.uniform(-3, 3)]),
                 position,
                 limit,
                 take_edge=rng.choice([0, 1]),
@@ -308,16 +324,13 @@ class Additions(unittest.TestCase):
             low, high = plan["position_range"]
             self.assertTrue(-limit <= low <= position <= high <= limit)
             bid, ask = plan["bid"], plan["ask"]
-            left_ask = min((px for px, q in ask_side), default=None)
             taken = {o["price"]: o["quantity"] for o in plan["orders"] if o["kind"] != "make"}
-            for px, q in ask_side:
-                if taken.get(px, 0) < q:
-                    left_ask = px
-                    break
-            else:
-                left_ask = None
+            left_ask = next((px for px, q in ask_side if taken.get(px, 0) < q), None)
+            left_bid = next((px for px, q in bid_side if taken.get(px, 0) < q), None)
             if bid and left_ask is not None:
                 self.assertLess(bid["price"], left_ask)
+            if ask and left_bid is not None:
+                self.assertGreater(ask["price"], left_bid)
             if bid and ask:
                 self.assertLess(bid["price"], ask["price"])
         for bad in (

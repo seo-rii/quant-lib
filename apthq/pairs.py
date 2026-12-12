@@ -8,6 +8,7 @@ https://portfoliooptimizationbook.com/book/15.6-kalman-pairs-trading.html
 
 import math
 import random
+from operator import mul
 from statistics import fmean
 
 from .backtest import replay
@@ -44,17 +45,21 @@ def _pair_ols(y, x):
 
 def _pair_adf(e, dx, lags):
     """t-statistic of the lagged level with `lags` lagged changes as extra regressors."""
-    rows = [[e[t]] + [dx[t - i] for i in range(1, lags + 1)] for t in range(lags, len(dx))]
+    stop = len(dx)
+    cols = [e[lags:stop]] + [dx[lags - i : stop - i] for i in range(1, lags + 1)]
+    y = dx[lags:]
     k = lags + 1
-    dof = len(rows) - k
+    dof = len(y) - k
     if dof < 1:
         raise ValueError("too few residuals for the requested lags")
     # Solve the normal equations for the coefficients and the first inverse column.
-    a = [
-        [math.fsum(r[i] * r[j] for r in rows) for j in range(k)]
-        + [math.fsum(r[i] * y for r, y in zip(rows, dx[lags:])), float(i == 0)]
-        for i in range(k)
-    ]
+    a = [[0.0] * (k + 2) for _ in range(k)]
+    for i in range(k):
+        for j in range(i, k):
+            a[i][j] = a[j][i] = math.fsum(map(mul, cols[i], cols[j]))
+        a[i][k] = math.fsum(map(mul, cols[i], y))
+    a[0][k + 1] = 1.0
+    moment = [row[k] for row in a]
     for col in range(k):
         pivot = max(range(col, k), key=lambda i: abs(a[i][col]))
         if abs(a[pivot][col]) <= 1e-300:
@@ -66,9 +71,12 @@ def _pair_adf(e, dx, lags):
                 a[i] = [x - f * y for x, y in zip(a[i], a[col])]
     beta = [a[i][k] / a[i][i] for i in range(k)]
     spread = a[0][k + 1] / a[0][0]
-    ss = math.fsum(
-        (y - math.fsum(b * v for b, v in zip(beta, r))) ** 2 for r, y in zip(rows, dx[lags:])
-    )
+    total = math.fsum(map(mul, y, y))
+    ss = total - math.fsum(b * m for b, m in zip(beta, moment))
+    if ss <= 1e-9 * total:
+        # The shortcut cancels badly on a near-perfect fit. Use explicit residuals.
+        fit = [math.fsum(b * c[t] for b, c in zip(beta, cols)) for t in range(len(y))]
+        ss = math.fsum((v - f) ** 2 for v, f in zip(y, fit))
     if ss <= 0 or spread <= 0:
         raise ValueError("no variation left in residual changes")
     return beta[0] / math.sqrt(ss / dof * spread)

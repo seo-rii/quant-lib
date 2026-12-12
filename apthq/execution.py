@@ -319,13 +319,15 @@ def quote_plan(
         sign = 1 if side == "buy" else -1
         mode = ROUND_FLOOR if sign > 0 else ROUND_CEILING
         price = _execution_grid(reference - sign * Decimal(str(make_edge)), tick, mode)
+        if price == reference:
+            # A zero edge on a grid reference would put both quotes at one price.
+            price -= sign * quantum
         same = [Decimal(str(px)) for px, q in book["sell" if sign > 0 else "buy"] if q > 0]
         other = [Decimal(str(px)) for px, q in book[side] if q > 0]
-        # Step one tick ahead of resting liquidity that leaves more edge than required.
-        behind = [px for px in same if sign * (price - px) > 0]
-        if behind:
-            lead = (max(behind) if sign > 0 else min(behind)) + sign * quantum
-            price = min(price, lead) if sign > 0 else max(price, lead)
+        # When the best resting level leaves more edge than required, step one tick
+        # ahead of it. A level at or beyond the edge price leaves the quote there.
+        if same and sign * (price - same[0]) > 0:
+            price = same[0] + sign * quantum
         if other:
             inside = _execution_grid(other[0] - sign * quantum, tick, mode)
             price = min(price, inside) if sign > 0 else max(price, inside)

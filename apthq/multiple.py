@@ -169,9 +169,11 @@ def deflated_sharpe(changes, trial_sharpes, effective_trials=None, risk_free=0.0
     if n > 1:
         gamma = 0.5772156649015329
         normal = NormalDist()
-        benchmark = dispersion * (
+        # The approximation turns negative for fractional counts just above one.
+        benchmark = dispersion * max(
+            0.0,
             (1 - gamma) * normal.inv_cdf(1 - 1 / n)
-            + gamma * normal.inv_cdf(1 - 1 / (math.e * n))
+            + gamma * normal.inv_cdf(1 - 1 / (math.e * n)),
         )
     moments = _multiple_moments(changes, risk_free)
     result = _multiple_score(moments, benchmark, "dsr")
