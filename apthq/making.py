@@ -23,6 +23,8 @@ def passive_replay(
     horizons=(1, 5),
     initial_cash=0.0,
     clock="event",
+    cancel_policy="event",
+    cancel_ratio=None,
 ):
     """Replay one instrument. Events provide the resting side and the current mid.
 
@@ -36,6 +38,24 @@ def passive_replay(
         raise ValueError("need events, a cancellation fraction in [0,1] and unique horizons")
     if clock not in ("event", "market", "timestamp"):
         raise ValueError("expected event, market or timestamp clock")
+    if cancel_policy not in ("event", "carry"):
+        raise ValueError("expected event or carry cancellation policy")
+    if cancel_ratio is None:
+        fraction = Fraction(str(cancel_fraction))
+    else:
+        if (
+            cancel_fraction != 0
+            or not isinstance(cancel_ratio, (list, tuple))
+            or len(cancel_ratio) != 2
+            or any(type(x) is not int for x in cancel_ratio)
+            or not 0 <= cancel_ratio[0] <= cancel_ratio[1] <= 2**63 - 1
+            or not cancel_ratio[1]
+        ):
+            raise ValueError(
+                "use a single cancellation ratio [n,d] with 0 <= n <= d, d positive"
+            )
+        fraction = Fraction(*cancel_ratio)
+    numerator, denominator = fraction.numerator, fraction.denominator
     market, times, market_times = [], [], []
     levels, active, seen = {}, {}, set()
     pending = {"buy": 0, "sell": 0}
@@ -97,15 +117,24 @@ def passive_replay(
                 "remaining": units,
                 "ahead": ahead,
             }
+            if cancel_policy == "carry":
+                active[oid]["cancel_remainder"] = 0
             continue
         if level not in levels:
             continue
         order = levels[level]
         if kind == "reduce":
-            order["ahead"] = max(0, order["ahead"] - math.floor(units * cancel_fraction))
+            credit, rem = divmod(
+                units * numerator + order.get("cancel_remainder", 0), denominator
+            )
+            order["ahead"] = max(0, order["ahead"] - credit)
+            if cancel_policy == "carry":
+                order["cancel_remainder"] = rem if order["ahead"] else 0
             continue
         before = min(order["ahead"], units)
         order["ahead"] -= before
+        if cancel_policy == "carry" and not order["ahead"]:
+            order["cancel_remainder"] = 0
         take = min(units - before, order["remaining"])
         if not take:
             continue
@@ -161,6 +190,8 @@ def passive_replay(
         "placed_units": placed,
         "filled_units": filled,
         "cancelled_units": cancelled,
+        "cancel_ratio": [numerator, denominator],
+        "cancel_policy": cancel_policy,
         "peak_inventory": peak,
         "fill_ratio": filled / placed if placed else 0.0,
         "open_orders": list(active.values()),
@@ -322,3 +353,213 @@ def quote_calibration(observations):
         amplitude=amplitude,
         log_amplitude=log_a,
     )
+
+
+def book_forecast(
+    quotes,
+    train,
+    tick=1.0,
+    horizon=1,
+    bins=5,
+    shrinkage=10.0,
+    prior="global",
+    lag=1,
+    fee_bps=0.0,
+):
+    """Freeze spread/imbalance estimates on a prefix and compare the same later rows.
+
+    Fixed-horizon changes include unchanged mids. Trades are separate one-unit
+    round trips at the touch, entered after lag and held for horizon observations.
+    Context: Gould & Bonart (https://arxiv.org/abs/1512.03492).
+    """
+    if not isinstance(quotes, (tuple, list)) or not 1 <= len(quotes) <= 10000:
+        raise ValueError("supply 1..10000 chronological best quotes")
+    for size in (train, horizon, bins):
+        _market_units(size)
+    _market_units(lag, 0)
+    _numbers([tick, shrinkage, fee_bps])
+    if (
+        train <= horizon
+        or train + lag + horizon >= len(quotes)
+        or bins > 100
+        or tick <= 0
+        or shrinkage < 0
+        or not 0 <= fee_bps < 10000
+        or prior not in ("global", "zero")
+    ):
+        raise ValueError(
+            "invalid clock, bins, tick, fees or shrinkage, or insufficient history"
+        )
+    quantum = Fraction(str(tick))
+    mids, weighted, states = [], [], []
+    for row in quotes:
+        if not isinstance(row, dict) or row.keys() != {"bid", "ask", "bid_size", "ask_size"}:
+            raise ValueError("need bid, ask, bid_size and ask_size")
+        bid, ask = _numbers([row["bid"], row["ask"]])
+        b, a = Fraction(str(bid)) / quantum, Fraction(str(ask)) / quantum
+        if b <= 0 or b >= a or b.denominator != 1 or a.denominator != 1:
+            raise ValueError("need a positive uncrossed book on the tick grid")
+        x, y = _market_units(row["bid_size"]), _market_units(row["ask_size"])
+        states.append((int(a - b), x * bins // (x + y)))
+        mids.append(float((a + b) * quantum / 2))
+        weighted.append(float((a * x + b * y) * quantum / (x + y)))
+
+    changes = [mids[i + horizon] - mids[i] for i in range(train - horizon)]
+    center = math.fsum(changes) / len(changes)
+    base = center if prior == "global" else 0.0
+    cells = {}
+    for i, value in enumerate(changes):
+        cells.setdefault(states[i], []).append(value)
+    forecasts = {}
+    table = []
+    for key, values in sorted(cells.items()):
+        n = len(values)
+        local = math.fsum(values) / n
+        forecast = base + (local - base) * (n / (n + shrinkage))
+        forecasts[key] = forecast
+        table.append(
+            {
+                "spread_ticks": key[0],
+                "bin": key[1],
+                "count": n,
+                "mean_change": local,
+                "forecast_change": forecast,
+            }
+        )
+    predictions = []
+    scores = {
+        k: {
+            "mae": 0.0,
+            "direction_count": 0,
+            "correct_direction": 0,
+            "trades": 0,
+            "fees": 0.0,
+            "net": 0.0,
+        }
+        for k in ("mid", "weighted", "conditional")
+    }
+    for i in range(train, len(mids) - lag - horizon):
+        key = states[i]
+        mid = mids[i]
+        actual = mids[i + horizon]
+        guesses = {
+            "mid": mid,
+            "weighted": weighted[i],
+            "conditional": mid + forecasts.get(key, base),
+        }
+        predictions.append(
+            {
+                "index": i,
+                "spread_ticks": key[0],
+                "bin": key[1],
+                "train_count": len(cells.get(key, ())),
+                "actual": actual,
+                **guesses,
+            }
+        )
+        start = quotes[i + lag]
+        end = quotes[i + lag + horizon]
+        for name, pred in guesses.items():
+            metrics = scores[name]
+            metrics["mae"] += abs(pred - actual)
+            if pred == mid:
+                continue
+            direction = 1 if pred > mid else -1
+            metrics["direction_count"] += 1
+            metrics["correct_direction"] += int(direction * (actual - mid) > 0)
+            entry = start["ask"] if direction > 0 else start["bid"]
+            exit_price = end["bid"] if direction > 0 else end["ask"]
+            fee = (entry + exit_price) * fee_bps / 10000
+            metrics["trades"] += 1
+            metrics["fees"] += fee
+            metrics["net"] += direction * (exit_price - entry) - fee
+    for metrics in scores.values():
+        metrics["mae"] /= len(predictions)
+        n = metrics["direction_count"]
+        metrics["direction_accuracy"] = metrics["correct_direction"] / n if n else None
+        _numbers([metrics["mae"], metrics["fees"], metrics["net"]])
+    return {
+        "models": scores,
+        "training_labels": len(changes),
+        "global_change": center,
+        "states": table,
+        "predictions": predictions,
+        "decisions": len(predictions),
+    }
+
+
+def competing_events(observations, horizon, cost_per_fill=0.0, cost_per_order=0.0):
+    """First-event cumulative incidence under independent right censoring.
+
+    Time steps begin at one. At a tie, censors leave after the events.
+    Online background: https://pmc.ncbi.nlm.nih.gov/articles/PMC6287714/
+    """
+    if not isinstance(observations, (tuple, list)) or not 1 <= len(observations) <= 10000:
+        raise ValueError("supply 1..10000 first-event observations")
+    if _market_units(horizon) > 512:
+        raise ValueError("horizon cannot exceed 512 steps")
+    _numbers([cost_per_fill, cost_per_order])
+    causes = ("fill", "cancel_ack", "move")
+    buckets = [dict.fromkeys((*causes, "censored"), 0) for _ in range(horizon)]
+    missing = 0
+    markouts = []
+    for row in observations:
+        if not isinstance(row, dict) or row.keys() - {"step", "event", "markout"}:
+            raise ValueError("need step, event and optional fill markout")
+        step = _market_units(row.get("step"))
+        event = row.get("event")
+        if event not in (*causes, "censored") or ("markout" in row and event != "fill"):
+            raise ValueError(
+                "expected fill, cancel_ack, move or censored, markouts only on fills"
+            )
+        if "markout" in row:
+            _numbers([row["markout"]])
+        if step > horizon:
+            continue
+        buckets[step - 1][event] += 1
+        if event == "fill":
+            if "markout" in row:
+                markouts.append(row["markout"])
+            else:
+                missing += 1
+    curve = []
+    risk = len(observations)
+    survival = 1.0
+    incidence = dict.fromkeys(causes, 0.0)
+    estimable = True
+    for step, counts in enumerate(buckets, 1):
+        if risk:
+            for cause in causes:
+                incidence[cause] += survival * counts[cause] / risk
+            survival *= (risk - sum(counts[c] for c in causes)) / risk
+        elif survival > 0:
+            estimable = False
+        curve.append(
+            {
+                "step": step,
+                "at_risk": risk,
+                "counts": counts,
+                "survival": survival if estimable else None,
+                "incidence": incidence.copy() if estimable else None,
+            }
+        )
+        risk -= sum(counts.values())
+    probability = incidence["fill"] if estimable else None
+    mean = math.fsum(markouts) / len(markouts) if markouts else None
+    expected = None
+    if probability == 0:
+        expected = -cost_per_order
+    elif estimable and mean is not None and not missing:
+        expected = probability * (mean - cost_per_fill) - cost_per_order
+        _numbers([expected])
+    return {
+        "curve": curve,
+        "estimable": estimable,
+        "survival": curve[-1]["survival"],
+        "incidence": curve[-1]["incidence"],
+        "fill_probability": probability,
+        "mean_markout": mean,
+        "observed_markouts": len(markouts),
+        "missing_markouts": missing,
+        "expected_value": expected,
+    }

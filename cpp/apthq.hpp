@@ -496,6 +496,7 @@ inline bool can_post(Units position, Units bids, Units asks, Units quantity, Uni
 class PassiveOrder {
     Units ticks_, left_, ahead_;
     Real fee_bps_;
+    Units remainder_ = 0, numerator_ = 0, denominator_ = 1;
 public:
     PassiveOrder(Units ticks, Units quantity, Units ahead, Real fee_bps = 0)
         : ticks_(ticks), left_(quantity), ahead_(ahead), fee_bps_(fee_bps) {
@@ -510,9 +511,45 @@ public:
     void book_cancel(Units ticks, Units quantity, Real rho = 0) {
         detail::require(ticks > 0 && quantity && rho >= 0 && rho <= 1, "invalid cancel");
         if (left_ && ticks == ticks_ && (quantity > 0) == (left_ > 0)) {
+            detail::require(!remainder_, "finish rational cancellation carry first");
             const Real credit = std::floor(rho * std::abs(Real(quantity)));
             ahead_ = credit >= ahead_ ? 0 : ahead_ - static_cast<Units>(credit);
         }
+    }
+
+    // Exact attribution of an external cancellation. Carry mode is per
+    // resting order and requires the same ratio while a fraction is pending.
+    void book_cancel_ratio(Units ticks, Units quantity, Units numerator, Units denominator,
+                           bool carry = false) {
+        detail::require(ticks > 0 && quantity && quantity != std::numeric_limits<Units>::min()
+                        && denominator > 0 && numerator >= 0 && numerator <= denominator,
+                        "invalid cancellation ratio or size");
+        if (!left_ || ticks != ticks_ || (quantity > 0) != (left_ > 0)) return;
+        detail::require(!remainder_ || (carry && numerator_ == numerator
+                                       && denominator_ == denominator),
+                        "cannot change a pending cancellation fraction");
+
+        // Long division of size * numerator, one size bit at a time. The
+        // quotient never exceeds size. Each remainder sum is below 2*d,
+        // which fits uint64_t even when the full product would overflow.
+        using U = std::uint64_t;
+        const U size = static_cast<U>(std::abs(quantity));
+        const U n = static_cast<U>(numerator), d = static_cast<U>(denominator);
+        U credit = 0, rem = 0;
+        const auto add = [&](U x) {
+            rem += x;
+            if (rem >= d) { rem -= d; ++credit; }
+        };
+        for (int bit = std::numeric_limits<Units>::digits - 1; bit >= 0; --bit) {
+            credit *= 2;
+            add(rem);
+            if ((size >> bit) & 1U) add(n);
+        }
+        add(static_cast<U>(remainder_));
+        ahead_ = credit >= static_cast<U>(ahead_) ? 0 : ahead_ - static_cast<Units>(credit);
+        remainder_ = carry && ahead_ ? static_cast<Units>(rem) : 0;
+        numerator_ = numerator;
+        denominator_ = denominator;
     }
 
     // Own cancel acknowledgement, size reduction preserves priority.
@@ -520,7 +557,7 @@ public:
         detail::require(size >= 0, "negative cancel size");
         const Units reduce = std::min(size, std::abs(left_));
         left_ += left_ > 0 ? -reduce : reduce;
-        if (!left_) ahead_ = 0;
+        if (!left_) ahead_ = remainder_ = 0;
     }
 
     // Sign is the aggressor side (+buy, -sell). Never fill on a quote touch.
@@ -531,6 +568,7 @@ public:
         const Units volume = std::abs(aggressor);
         if (volume <= ahead_) {
             ahead_ -= volume;
+            if (!ahead_) remainder_ = 0;
             return {};
         }
         const Units available = volume - ahead_;

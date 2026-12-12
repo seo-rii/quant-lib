@@ -49,3 +49,32 @@ assert order_ledger(1000, events, fee_bps=10)["cash"] == 702.703
 |ACK and mark|702.703|0|3|.297|
 
 See [ledger](ledger.en.md), [queue](making.en.md) and [execution costs](costs.en.md).
+
+## A fill while cancellation is pending
+
+A [FIX cancellation race](https://www.fixtrading.org/online-specification/order-state-changes/) needs two projections. With 100 cash and zero fee, submit a bid for one at 99. The ledger reserves 99. Keep that reservation and the live simulated queue position on the cancel request. A trade ahead of the ACK consumes the bid. Apply the confirmed fill **once** and record the late reply. The queue has no live cancellation target. Sending another cancel there is an error. A queue prediction alone never settles real balances.
+
+```python
+from apthq.ledger import order_ledger
+from apthq.making import passive_replay
+
+events = [
+    dict(type="submit", order_id="b", symbol="A", side="buy", quantity=1, limit=99),
+    dict(type="cancel", order_id="b"),
+    dict(type="fill", order_id="b", fill_id="x", quantity=1, price=99),
+    dict(type="cancel_ack", order_id="b"),
+]
+book = order_ledger(100, events)
+assert (book["cash"], book["holdings"]["A"], book["late_cancel_replies"]) == (1, 1, 1)
+queue = passive_replay(
+    [
+        dict(kind="place", id="b", mid=100, price=99, side="buy", units=1, ahead=0),
+        dict(kind="trade", mid=100, side="buy", price=99, units=1),
+    ],
+    inventory_limit=1,
+    initial_cash=100,
+)
+assert queue["cash"] == 1 and not queue["open_orders"]
+```
+
+Parent-level [implementation shortfall](costs.en.md) attributes realized execution and missed volume. Deduct neither that total nor the realized spread again from ledger cash.

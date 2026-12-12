@@ -69,3 +69,24 @@ assert max(check["absolute_error"].values()) < 1e-6
 [`greek_check(spot, strike, years, rate, vol, kind="call", dividend=0, step=0.01)`](../apthq/options.py)는 각 입력을 양쪽으로 움직여 가격을 다시 계산합니다. 현물·변동성·잔존기간은 상대 간격을 쓰고 금리는 절대 간격을 씁니다. 0 < step < 0.5입니다. 델타·베가·로는 중앙차분으로 계산하며 세타는 잔존기간 미분의 부호를 바꿉니다. 감마는 [P(S+h) − 2P(S) + P(S−h)]/h²입니다. [리처드슨 외삽](https://ece.uwaterloo.ca/~dwharder/NumericalAnalysis/12Differentiation/richardson/complete.html)은 `coarse`와 `fine`을 (4D(h/2) − D(h))/3으로 결합합니다. 여러 간격에서 해석적 그릭스와의 차이 `absolute_error`를 비교하세요. 특히 감마와 만기 부근에서 간격을 지나치게 줄이면 상쇄 오차가 커질 수 있습니다.
 
 함께 보기 좋은 예제로 [실제 호가 노출에 따른 체결률 추정](making.ko.md), [수량 제약이 있는 분할 주문](costs.ko.md), [이항트리와 아시안 옵션 가격](derivatives.ko.md)이 있습니다. 제공된 독서 목록 중 B9 《파이썬을 이용한 수치해석》 3장·4.1절·8.1~8.2절을 관련 학습 범위로 권합니다.
+
+## 정수 수량 경계 확인
+
+```python
+import math
+from apthq.execution import target_order
+from apthq.pricing import position_size
+
+for lot in (1, 5):
+    order = target_order(50000, 50000, 0, 0.29, 99, 101, 200, lot=lot)
+    assert order["quantity"] == 145
+assert target_order(1, 0.30, 0, 1, 0.09, 0.10, 100)["quantity"] == 3
+below = math.nextafter(0.3003, 0.0)
+assert target_order(1, below, 0, 1, 0.09, 0.10, 100, fee_bps=10)["quantity"] == 2
+assert target_order(1, 0.3003, 0, 1, 0.09, 0.10, 100, fee_bps=10)["quantity"] == 3
+assert position_size(1, 0.2, 0.1, 0.3)["units"] == 3
+```
+
+`target_order`는 자산 × 비중 / 중간가격을 0 방향으로 절삭한 뒤 보유 한도를 적용합니다. 현재 수량을 빼고 매수량을 floor(현금 / [매도 1호가 × (1 + fee_bps/10,000)])로 제한한 다음 주문 수량을 거래 단위에 맞춰 0 방향으로 절삭합니다. 첫 예제에서 공매도를 허용하고 비중을 −0.29로 주면 목표는 −145입니다. 거래 단위 제약은 보유량 변화분에 적용합니다. `position_size`는 진입과 청산 수수료를 포함한 손절 시 손실을 기준으로 수량을 구합니다.
+
+두 함수는 가격이나 비율을 계산하기 **전에** 각 유한한 입력을 `Fraction(str(x))`로 변환합니다. API에 전달된 소수 표기값을 정확한 값으로 취급합니다. 이전에 실수로 변환하면서 이미 정보가 사라졌을 수 있으므로 가능하면 정수 틱과 최소 화폐 단위를 쓰세요. 일괄 허용오차를 더하지 않습니다. 두 번째 사례에서 0.10에 수수료 10bp를 적용하면 0.3003으로 3개를 살 수 있습니다. 바로 아래 실수로는 2개를 삽니다. `replay_book`도 체결 사이의 현금을 정확히 유지하고 잔고가 음수면 거부합니다. 외부로 반환하는 금액과 평가액은 부동소수점입니다. [경계값 테스트](../tests/test_execution_edges.py)와 [C++ 비교](contracts.ko.md)를 참고하세요.

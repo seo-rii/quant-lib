@@ -41,7 +41,7 @@ assert r["pnl"] == -2
 |---|---|---|
 | `place` | `id`, `side`, `price`, `units`, `ahead` | 중간가격보다 낮게 매수하거나 높게 매도합니다. ID는 재사용하지 않는 비어 있지 않은 문자열입니다. 주문 수량은 양의 정수, 먼저 대기 중인 수량은 0 이상의 정수입니다. 같은 방향·가격에는 내 주문 하나만 둘 수 있습니다. |
 | `trade` | `side`, `price`, `units` | **대기 중인 주문 방향**과 실제 거래된 양의 정수 수량을 전달합니다. 매도 주문이 매수 호가에 체결되면 `side="buy"`입니다. 같은 방향·가격에서 앞 수량을 먼저 소진하고 내 잔량 이내에서 체결합니다. |
-| `reduce` | `side`, `price`, `units` | 외부 취소로 앞 수량을 최대 floor(units × cancel_fraction)만큼 줄입니다. 체결은 발생하지 않습니다. |
+| `reduce` | `side`, `price`, `units` | 기본값에서는 외부 취소로 앞 수량을 최대 floor(units × cancel_fraction)만큼 줄입니다. 체결은 발생하지 않습니다. |
 | `cancel` | `id` | 살아 있는 내 주문의 잔량을 취소합니다. 새로 주문할 때는 다른 ID와 새로 추정한 앞 수량을 씁니다. |
 | `mark` | — | 평가 가격만 갱신합니다. |
 
@@ -95,3 +95,60 @@ assert (q["bid_units"], q["ask_units"]) == (1, 3)
 포아송 평균은 노출 시간 × λ(d)이며 [노출 시간의 로그를 더한 모형](https://www.statsmodels.org/stable/generated/statsmodels.discrete.discrete_model.Poisson.html)과 같습니다. 각 k에서 A는 총체결 건수를 Σ 노출 시간 × exp(−kd)로 나눈 값입니다. 이분법으로 모형과 관측의 체결 가중 평균 거리를 맞춥니다. 이후 기간에서 안정성을 확인한 양의 k를 쓰세요. `no_fills`, `single_distance`, `unbounded_decay` 상태에는 유한한 k 추정치가 없습니다. 체결률이 일정하거나 상승하면 `flat_boundary`와 k = 0을 반환합니다. 거리 0으로 외삽할 때 수치 범위를 초과하면 A 대신 `log_amplitude`를 확인하세요. 노출 간 조건이 비슷하고 조건부 체결률이 안정적이라는 가정이 필요합니다.
 
 `post_only_quote(bid, ask, best_bid, best_ask, tick, position, inventory_limit, quantity, pending_buy=0, pending_sell=0)`는 한 시점의 호가를 검사합니다. Python에서는 호가를 내지 않는 방향에 `None`을 넣습니다. 가격은 양의 틱 배수여야 합니다. 시장이나 내 양방향 호가가 같거나 교차하면 오류입니다. 최우선 매도 호가 이상인 매수와 최우선 매수 호가 이하인 매도는 제외합니다. 예제의 추가 매수 한도는 5 − 2 − 2 = 1입니다. 취소 확인을 기다리는 주문도 대기량에 포함합니다. 도착 시점의 호가와 자전거래 가능성을 다시 확인하세요. [지정가 대기 주문 처리 규칙](https://help.coinbase.com/en/coinbase/trading-and-funding/advanced-trade/order-types)은 거래소마다 다릅니다. 스프레드 안쪽 호가가 이 검사를 통과해도 중간가격 기준이 더 엄격한 `passive_replay`에서는 거부될 수 있습니다.
+
+## 외부 취소량 배정과 메시지 분할
+
+`cancel_fraction=0.29`를 주거나 기본 취소 비율 0을 유지하고 `cancel_ratio=[29,100]`을 넣습니다. 비율에는 0 ≤ n ≤ d ≤ 2⁶³−1을 만족하는 정수 두 개를 넣으며 d는 양수입니다. Python은 입력 소수 표기를 정확한 분수로 계산합니다. 앞에 29개가 있을 때 외부 취소량 100개가 들어오면 29개를 차감하고 다음 거래 1개가 내 주문을 체결합니다. [C++와 비교](contracts.ko.md)하려면 두 언어에 같은 정수 비율을 넣으세요.
+
+- `cancel_policy="event"`는 취소 건마다 내림합니다. 앞 수량이 1개이고 n/d = 1/2라면 2개가 한 번에 취소될 때 1개를 차감합니다. 1개씩 두 번 취소되면 차감하지 않습니다.
+- `cancel_policy="carry"`는 (취소량 × n + 직전 나머지)를 d로 나눠 앞 수량 한도에서 몫을 차감하고 나머지를 해당 주문에만 이월합니다. 예제에서는 어느 방식으로 분할해도 1개를 차감합니다. 앞 수량을 소진하거나 주문이 끝나면 이월분도 사라집니다. `open_orders`의 `cancel_remainder`는 `cancel_ratio`의 약분된 분모를 기준으로 한 나머지입니다.
+
+## 고정 시차 중간가격 예측
+
+```python
+from apthq.making import book_forecast
+
+quotes = [
+    dict(
+        bid=m - 1,
+        ask=m + 1,
+        bid_size=(3 if i % 2 == 0 else 1),
+        ask_size=(1 if i % 2 == 0 else 3),
+    )
+    for i, m in enumerate([100, 101, 100, 101, 102, 103, 102, 103])
+]
+report = book_forecast(quotes, train=4, bins=2, shrinkage=0, lag=1, fee_bps=1)
+models = report["models"]
+assert [models[k]["mae"] for k in ("mid", "weighted", "conditional")] == [1, 0.5, 0]
+assert models["conditional"]["direction_accuracy"] == 1
+assert abs(models["conditional"]["net"] + 6.041) < 1e-10
+```
+
+`book_forecast(quotes, train, tick=1, horizon=1, bins=5, shrinkage=10, prior="global", lag=1, fee_bps=0)`는 Python에서 시간순 최우선 호가 10,000개까지 받습니다. 가격은 양의 틱 배수, 양쪽 잔량 x와 y는 양의 정수이며 구간 수는 최대 100입니다. 상태는 틱 단위 스프레드와 floor(bins × x/(x+y))의 조합입니다. `states`의 각 행에는 관측 수, 평균 변화량, 축소 추정값이 나옵니다. i + horizon < train인 결정만 학습에 사용합니다. 관측 수가 n이고 축소 강도가 λ이면 상태 평균에 n/(n+λ), 전체 평균에 λ/(n+λ)의 가중치를 줍니다. `prior="zero"`이면 0을 향해 축소합니다. 미관측 상태는 λ가 0이어도 사전값을 씁니다.
+
+학습한 표를 고정합니다. train부터 N − 1 − lag − horizon까지 **같은 결정 시점**에서 현재 중간가격, 잔량 가중 중간가격, 중간가격에 예측 변화량을 더한 값을 비교합니다. 목표는 i + horizon의 중간가격이며 무변동도 포함합니다. [Gould와 Bonart의 다음 가격 변동](https://arxiv.org/abs/1512.03492)이나 [Stoikov의 중간가격 조건부 기댓값의 극한](https://doi.org/10.2139/ssrn.2970694)과는 예측 대상이 다릅니다.
+
+평균절대오차는 모든 시점에서 계산합니다. 방향 정확도는 변화량 예측이 0이 아닌 경우 중 방향이 맞은 비율이며 이때 실제 가격이 그대로면 오답입니다. 방향이 있으면 i + lag에 1개를 거래하고 i + lag + horizon에 청산합니다. 매수는 매도 1호가, 매도는 매수 1호가에서 체결하고 양쪽에 `fee_bps`를 적용합니다. 기간이 겹치는 거래도 자본·보유 한도 없이 독립적으로 진단합니다. 예제에서 조건부 예측은 두 방향을 모두 맞히지만 지연 체결한 왕복 거래 두 번에서 6과 수수료 0.041만큼 손실이 발생합니다. 이 작은 예제는 체결 시점과 스프레드 비용을 확인하는 용도입니다.
+
+## 최초 사건별 발생 확률 추정
+
+```python
+from apthq.making import competing_events
+
+episodes = [
+    {"step": 1, "event": "fill", "markout": 2},
+    {"step": 1, "event": "censored"},
+    {"step": 2, "event": "cancel_ack"},
+    {"step": 2, "event": "move"},
+]
+r = competing_events(episodes, horizon=2, cost_per_fill=0.5, cost_per_order=0.1)
+assert [row["at_risk"] for row in r["curve"]] == [4, 2]
+assert r["incidence"] == {"fill": 0.25, "cancel_ack": 0.375, "move": 0.375}
+assert abs(r["expected_value"] - 0.275) < 1e-10
+```
+
+`competing_events(observations, horizon, cost_per_fill=0, cost_per_order=0)`는 대기 주문 사례마다 한 행씩 Python에서 최대 10,000행을 받습니다. **처음으로** 발생한 체결, 취소 확인, 사전에 정한 가격 이동을 기록합니다. 우측 검열이면 마지막까지 관측한 단계를 기록합니다. 단계는 1부터 시작하고 최대 시차는 512입니다. 한 사례 안에서 시각이 겹치면 거래소 순서로 처리합니다. 취소 요청 후에도 확인 응답 전까지 체결될 수 있습니다. 부분 체결도 최초 체결 실험은 종료시킵니다. 가격 이동을 종료 조건으로 쓸지는 정책에 따라 정하세요. 잔량이 남거나 호가를 계속 유지하면 후속 상태를 별도로 모형화해야 합니다.
+
+단계 t 시작 시 관측 중인 주문 수를 Y, 원인 j별 발생 건수를 dⱼ로 둡니다. 누적 발생 확률에 S(t−1)dⱼ/Y를 더하고 생존 확률 S에 1 − Σdⱼ/Y를 곱합니다. 해당 단계 사건을 처리한 뒤 검열된 주문을 뺍니다. [경쟁 위험 추정](https://pmc.ncbi.nlm.nih.gov/articles/PMC6287714/)에는 충분한 관측 기간과 선택한 집단 내 독립적인 검열이 필요합니다. 시차 이후의 사건은 해당 시차까지 위험 집합에 남습니다. 생존 확률이 양수인데 관측 가능한 주문이 사라지면 이후 추정값을 제공하지 않습니다.
+
+모든 체결에 같은 시계와 시차를 적용한 단위당 방향 조정 가격 변화를 사용하세요. 1개당 기대값은 체결 누적 확률 × (관측된 체결 후 가격 변화 평균 − 체결당 비용) − 주문당 비용입니다. 예제에서는 0.25 × (2 − 0.5) − 0.1 = 0.275입니다. 체결 후 가격이 누락되면 기대값을 제공하지 않습니다. 단순평균은 관측한 가격 변화가 해당 체결 집단을 대표한다고 가정합니다. 관측 기간과 호가 정책이 비슷한 집단끼리 비교하세요. 취소 규칙이 바뀌면 모든 확률이 달라질 수 있습니다. [회귀 테스트](../tests/test_execution_edges.py)에서 검열, 메시지 분할, 지연 체결 손실을 확인합니다.

@@ -6,6 +6,7 @@ Avellaneda & Stoikov https://math.nyu.edu/~avellane/HighFrequencyTrading.pdf
 
 import math
 from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
+from fractions import Fraction
 
 from .metrics import _numbers
 
@@ -51,7 +52,13 @@ def book_features(bids, asks, previous=None):
     }
 
 
-def sweep(levels, quantity, limit=None, fee_bps=0.0):
+def _execution_money(x):
+    # Preserve the decimal value received by the API. Fractions are used
+    # internally through settlement, even when public summaries round to float.
+    return Fraction(str(x))
+
+
+def _execution_sweep(levels, quantity, limit, fee_bps):
     """Positive quantity consumes asks, negative consumes bids. Unfilled units cancel."""
     if type(quantity) is not int or not quantity or _numbers([fee_bps])[0] < 0:
         raise ValueError("nonzero signed integer quantity and nonnegative fee required")
@@ -59,24 +66,34 @@ def sweep(levels, quantity, limit=None, fee_bps=0.0):
         raise ValueError("limit must be positive")
     sign = 1 if quantity > 0 else -1
     _book_side(levels, sign < 0)
-    left, notional, fills = abs(quantity), 0.0, []
+    left, notional, fills = abs(quantity), Fraction(0), []
     for price, available in levels:
         if not left or (limit is not None and sign * (price - limit) > 0):
             break
         take = min(left, available)
         left -= take
-        notional += price * take
+        notional += _execution_money(price) * take
         fills.append([price, sign * take])
     filled = abs(quantity) - left
-    fee = notional * fee_bps / 10000
-    return {
-        "filled": sign * filled,
-        "remaining": sign * left,
-        "vwap": notional / filled if filled else None,
-        "fee": fee,
-        "cash_delta": -sign * notional - fee,
-        "fills": fills,
-    }
+    fee = notional * _execution_money(fee_bps) / 10000
+    cash_delta = -sign * notional - fee
+    return (
+        {
+            "filled": sign * filled,
+            "remaining": sign * left,
+            "vwap": float(notional / filled) if filled else None,
+            "fee": float(fee),
+            "cash_delta": float(cash_delta),
+            "fills": fills,
+        },
+        cash_delta,
+        fee,
+    )
+
+
+def sweep(levels, quantity, limit=None, fee_bps=0.0):
+    """Positive quantity consumes asks, negative consumes bids. Unfilled units cancel."""
+    return _execution_sweep(levels, quantity, limit, fee_bps)[0]
 
 
 def maker_quote(
@@ -123,10 +140,12 @@ def target_order(
         raise ValueError("invalid weight or short")
     if abs(position) > max_units:
         raise ValueError("initial position exceeds limit")
-    target = max(-max_units, min(max_units, math.trunc(equity * weight / ((ask + bid) / 2))))
+    capital, fraction, buy, sell = map(_execution_money, (equity, weight, ask, bid))
+    target = max(-max_units, min(max_units, int(2 * capital * fraction / (buy + sell))))
     delta = target - position
     if delta > 0:
-        delta = min(delta, math.floor(cash / (ask * (1 + fee_bps / 10000))))
+        gross = buy * (1 + _execution_money(fee_bps) / 10000)
+        delta = min(delta, _execution_money(cash) // gross)
     units = (1 if delta >= 0 else -1) * (abs(delta) // lot) * lot
     return {
         "quantity": units,
@@ -169,8 +188,9 @@ def replay_book(snapshots, targets, cash, max_units, lag=1, fee_bps=0.0, allow_s
             raise ValueError("invalid target inventory")
         if "limit" in order and _numbers([order["limit"]])[0] <= 0:
             raise ValueError("positive limit required")
-    position, fees, requested, traded = 0, 0.0, 0, 0
+    position, fees, requested, traded = 0, Fraction(0), 0, 0
     equity, trades = [cash], []
+    balance = _execution_money(cash)
     for t, book in enumerate(snapshots):
         bids, asks = book["bids"], book["asks"]
         mid = book_features(bids, asks)["mid"]
@@ -178,24 +198,24 @@ def replay_book(snapshots, targets, cash, max_units, lag=1, fee_bps=0.0, allow_s
             instruction = targets[t - lag]
             delta = instruction["units"] - position
             if delta:
-                fill = sweep(
+                fill, cash_delta, fee = _execution_sweep(
                     asks if delta > 0 else bids, delta, instruction.get("limit"), fee_bps
                 )
-                if cash + fill["cash_delta"] < -1e-10:
+                if balance + cash_delta < 0:
                     raise ValueError("insufficient cash for fills at event %d" % t)
-                cash += fill["cash_delta"]
+                balance += cash_delta
                 position += fill["filled"]
                 requested += abs(delta)
                 traded += abs(fill["filled"])
-                fees += fill["fee"]
+                fees += fee
                 trades.append({"event": t, "requested": delta, "position": position, **fill})
-        equity.append(cash + position * mid)
+        equity.append(float(balance) + position * mid)
         if equity[-1] <= 0:
             raise ValueError("insolvent at event %d" % t)
     return {
-        "cash": cash,
+        "cash": float(balance),
         "position": position,
-        "fees": fees,
+        "fees": float(fees),
         "requested": requested,
         "traded": traded,
         "equity": equity,

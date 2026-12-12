@@ -41,7 +41,7 @@ Pass a chronological list of dictionaries. Every event has `kind` and a finite p
 |---|---|---|
 | `place` | `id`, `side`, `price`, `units`, `ahead` | Enter a resting buy below mid or sell above mid. Supply a unique nonempty string ID, positive integer units and nonnegative integer quantity already ahead. Allow one active order per side and price. |
 | `trade` | `side`, `price`, `units` | Report positive traded units on the **resting** side. A sell hitting a bid is `side="buy"`. At the matching level, consume ahead first and fill up to our remaining units. |
-| `reduce` | `side`, `price`, `units` | Remove up to floor(units × cancel_fraction) from external quantity ahead. This never creates a fill. |
+| `reduce` | `side`, `price`, `units` | By default remove up to floor(units × cancel_fraction) from external quantity ahead. This never creates a fill. |
 | `cancel` | `id` | Remove the unfilled remainder of an active order. Replacement requires a fresh ID and queue estimate. |
 | `mark` | — | Update valuation only. |
 
@@ -95,3 +95,60 @@ Use only earlier observations. Measure live exposure from acceptance until a fil
 The Poisson mean is exposure × λ(d), equivalent to a [log exposure offset](https://www.statsmodels.org/stable/generated/statsmodels.discrete.discrete_model.Poisson.html). For each candidate k, A is total fills divided by Σ exposure × exp(−kd). Bisection matches the model and observed fill-weighted distances. Use a positive k only after checking stability on subsequent periods. `no_fills`, `single_distance` and `unbounded_decay` return no finite estimate of k. A flat or rising fitted rate gives `flat_boundary` and k = 0. If extrapolation to distance zero overflows, only `log_amplitude` is available. The fit assumes comparable exposures with a stable conditional intensity.
 
 `post_only_quote(bid, ask, best_bid, best_ask, tick, position, inventory_limit, quantity, pending_buy=0, pending_sell=0)` checks a single snapshot. In Python, supply an absent side as `None`. Prices must be positive tick multiples. Locked or crossed books or own quotes raise an error. Bids reaching the best ask and asks reaching the best bid are suppressed. In the example, 5 − 2 − 2 leaves one additional buy. Include all outstanding orders, even pending cancellations. Recheck the book at arrival, including self-cross risk. [Post-only execution rules](https://help.coinbase.com/en/coinbase/trading-and-funding/advanced-trade/order-types) depend on the venue. A price inside the spread can pass this check while the stricter midpoint convention in `passive_replay` rejects it.
+
+## Cancellation credit and split messages
+
+Use a decimal `cancel_fraction=0.29` or supply `cancel_ratio=[29,100]` with the default zero fraction. The ratio requires two integers 0 ≤ n ≤ d ≤ 2⁶³−1 with d positive. Python evaluates the decimal spelling as an exact fraction. At 29 units ahead, a 100-unit reduction removes 29 and the next one-unit trade fills one. For reproducible [C++ comparisons](contracts.en.md), pass the same integer ratio in both languages.
+
+- `cancel_policy="event"` floors each reduction independently. At one unit ahead with n/d = 1/2, cancelling two units in one message removes one. Two single-unit messages remove none.
+- `cancel_policy="carry"` divides (units × n + previous remainder) by d, removes the quotient up to current depth and keeps the remainder for that resting order. In the example either message split removes one. Remainders expire when the queue ahead is exhausted or the order is removed. `open_orders` shows `cancel_remainder` in units of the reduced denominator in `cancel_ratio`.
+
+## Predict a fixed-horizon midpoint
+
+```python
+from apthq.making import book_forecast
+
+quotes = [
+    dict(
+        bid=m - 1,
+        ask=m + 1,
+        bid_size=(3 if i % 2 == 0 else 1),
+        ask_size=(1 if i % 2 == 0 else 3),
+    )
+    for i, m in enumerate([100, 101, 100, 101, 102, 103, 102, 103])
+]
+report = book_forecast(quotes, train=4, bins=2, shrinkage=0, lag=1, fee_bps=1)
+models = report["models"]
+assert [models[k]["mae"] for k in ("mid", "weighted", "conditional")] == [1, 0.5, 0]
+assert models["conditional"]["direction_accuracy"] == 1
+assert abs(models["conditional"]["net"] + 6.041) < 1e-10
+```
+
+`book_forecast(quotes, train, tick=1, horizon=1, bins=5, shrinkage=10, prior="global", lag=1, fee_bps=0)` uses at most 10,000 ordered best quotes in Python. Supply positive tick-aligned bid and ask, positive integer sizes x and y and up to 100 bins. The state is spread in ticks and floor(bins × x/(x+y)). Each row in `states` shows count, mean change and shrunk forecast. Only decisions with i + horizon < train enter fitting. For count n and shrinkage λ, weight the state mean by n/(n+λ) and the global mean by λ/(n+λ). Use `prior="zero"` to shrink to zero. An unseen state uses the prior, even when λ is zero.
+
+Freeze this table. Score current mid, size-weighted mid and mid plus estimated change on **identical decision rows** from train through N − 1 − lag − horizon. The target is the mid at i + horizon, including unchanged prices. Compare with [Gould and Bonart's next price movement](https://arxiv.org/abs/1512.03492) and [Stoikov's limiting expected mid](https://doi.org/10.2139/ssrn.2970694), which use different targets.
+
+MAE includes all decisions. Directional accuracy divides correct signs by nonzero forecasts of change. A flat realized price counts as a miss for a nonzero prediction. Independently trade one unit in each forecast direction at i + lag and reverse at i + lag + horizon. Buys pay the ask and sales receive the bid. Each side pays `fee_bps`. Overlapping trades are separate diagnostics with no portfolio or capital limits. In the example, the conditional signal predicts both directions correctly, yet two delayed round trips lose 6 plus 0.041 in fees. This small fixture checks timing and spread costs.
+
+## Estimate first-event probabilities
+
+```python
+from apthq.making import competing_events
+
+episodes = [
+    {"step": 1, "event": "fill", "markout": 2},
+    {"step": 1, "event": "censored"},
+    {"step": 2, "event": "cancel_ack"},
+    {"step": 2, "event": "move"},
+]
+r = competing_events(episodes, horizon=2, cost_per_fill=0.5, cost_per_order=0.1)
+assert [row["at_risk"] for row in r["curve"]] == [4, 2]
+assert r["incidence"] == {"fill": 0.25, "cancel_ack": 0.375, "move": 0.375}
+assert abs(r["expected_value"] - 0.275) < 1e-10
+```
+
+`competing_events(observations, horizon, cost_per_fill=0, cost_per_order=0)` takes one record per resting episode, at most 10,000 in Python. Record the **first** fill, cancellation acknowledgement or defined price move, or the last fully observed step if right-censored. Steps start at one. Cap the horizon at 512. Resolve ties within an episode by the exchange sequence. A cancellation request leaves the order exposed until acknowledgement. A partial fill ends this first-fill experiment. A price move ends the experiment only if that is the chosen policy. A still-live remainder or continued quoting needs a new state model.
+
+At step t, let Y be orders still observed at the start and dⱼ the count for cause j. Add S(t−1)dⱼ/Y to each cause's cumulative incidence. Multiply survival S by 1 − Σdⱼ/Y. Remove censors after events at that step. The [competing-risk estimator](https://pmc.ncbi.nlm.nih.gov/articles/PMC6287714/) requires adequate follow-up and independent censoring conditional on the chosen group. Future events remain at risk through the horizon. If observation support vanishes while survival is positive, later estimates are unavailable.
+
+Use signed per-unit markouts at the same clock and horizon for all fills. For one unit, estimated value = fill incidence × (mean observed fill markout − cost per fill) − cost per order. In the example, 0.25 × (2 − 0.5) − 0.1 = 0.275. Missing fill markouts suppress the value. This arithmetic mean assumes observed marks represent the relevant fill population. Compare groups with similar follow-up and quoting policies. A change in cancellation rules can change every probability. [Regression cases](../tests/test_execution_edges.py) cover censoring, split messages and delayed losses.

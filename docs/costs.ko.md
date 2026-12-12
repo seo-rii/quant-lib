@@ -54,3 +54,42 @@ assert plan["temporary_cost"] == 3450 and plan["risk_penalty"] == 1507.4
 [최적화 검증](../tests/test_slicing.py)에서는 이전 구간들과 새 구간의 한계비용을 오름차순으로 병합하고 잔량 위험 비용을 더한 뒤 최소 비용 경로를 역추적한 결과를 전수 탐색과 비교합니다. 구간은 최대 128개이며 구간 수 × 배정할 거래 단위 수는 100만 이하입니다. 각 상한까지 모두 사용해야 해 계획이 유일하면 곱 제한을 적용하지 않습니다. 수량의 절댓값은 10¹² 이하의 정수입니다. 참여율은 0~1이며 1 미만이면 거래량 배열이 필요합니다. 대기열을 생략하고 전량 체결을 가정하므로 실제 체결량을 반영하고 미체결 주문을 예약한 뒤 다시 계획하세요.
 
 위험과 비용의 관계는 [Almgren과 Chriss](https://www.smallake.kr/wp-content/uploads/2016/03/optliq.pdf)를 참고했습니다. 일시적 충격은 현재 체결 가격에 영향을 줍니다. 영구적 충격은 이후 가격에 남습니다. [시간에 따라 감쇠하는 충격](https://arxiv.org/abs/1901.02327)은 여러 구간에 걸쳐 사라집니다. 이 계획에는 단위당 선형인 일시적 충격만 적용해 총비용이 수량의 제곱에 비례합니다. 앞의 제곱근 근사는 주문마다 독립적으로 계산합니다. 같은 충격을 두 방식으로 중복 차감하지 마세요.
+
+## 이론 손익과 실제 손익의 차이 분해
+
+[구현](../apthq/shortfall.py) · [회귀 테스트](../tests/test_shortfall.py)
+
+```python
+from apthq.shortfall import implementation_shortfall, cumulative_impact
+
+fills = [{"quantity": 6, "price": 102, "fee": 1}]
+r = implementation_shortfall(10, 100, 101, fills, 104)
+assert [r[k] for k in ("delay", "execution", "missed", "fees")] == [6, 6, 16, 1]
+assert r["total"] == r["paper_pnl"] - r["actual_pnl"] == 29
+assert r["bps"] == 290
+assert implementation_shortfall(10, 100, 101, [], 104)["total"] == 40
+
+for n, expected in [(1, 20), (4, 10), (100, 2)]:
+    costs = cumulative_impact([10000 / n] * n, adv=10000, impact_bps_at_adv=20)
+    assert abs(costs["independent_cost"] - expected) < 1e-9
+    assert abs(costs["cumulative_cost"] - 20) < 1e-9
+```
+
+`implementation_shortfall(quantity, decision, arrival, fills, terminal, multiplier=1)`은 모주문 하나를 평가합니다. 종목·모주문 ID·방향·기준 시각이 같은 자주문 체결을 모읍니다. 중복 체결을 제거하고 정정 내역을 먼저 반영하세요. 통화를 통일합니다. 모주문은 매수 양수, 매도 음수입니다. 각 체결에는 양의 정수 수량과 단위당 가격, 선택적으로 해당 체결의 총수수료를 넣습니다. 리베이트는 음수입니다. 계약 승수는 가격 차이와 명목금액에 적용합니다. 수수료는 이미 현금 단위입니다. Python은 최대 4,096건의 체결과 모주문 수량 10¹²개를 지원합니다.
+
+방향 부호 s, 모주문 절대 수량 Q, 총체결량 F, 승수 m, 결정 가격 D, 도착 가격 A, 실제 체결 가중평균 가격 V, 종료 평가 가격 T로 둡니다. [CFA Institute의 기회비용 설명](https://www.cfainstitute.org/sites/default/files/-/media/documents/book/rf-publication/2015/rf-v2015-n4-1-pdf.pdf#page=43)을 참고해 다음 기준으로 나눕니다.
+
+| 항목 | 현금 비용 | 예제 |
+|---|---|---:|
+| 체결분 지연 | s m F (A − D) | 6 |
+| 도착 후 체결 비용 | s m F (V − A), 미체결 시 0 | 6 |
+| 미체결분 기회비용 | s m (Q − F)(T − D) | 16 |
+| 명시적 수수료 | 체결별 수수료 합계 | 1 |
+
+결정 시점에 전량 매수했다고 가정하면 이익은 40입니다. 실제 체결된 6개는 수수료 차감 전 12, 차감 후 11의 이익을 냅니다. 차이는 29이며 10,000 × 29 / (m Q D) = 290bp입니다. 10개를 매도하면서 결정 100, 도착 99, 6개 체결가 98, 종료 96, 수수료 1인 경우에도 비용은 같습니다. D에서 수수료 없이 전량 체결하면 비용은 0입니다. 손실을 냈을 거래를 놓치면 기회비용은 음수가 됩니다. 이미 체결 내역에 반영된 손익을 설명하는 값이므로 다시 차감하면 중복입니다.
+
+## 주문별 충격과 누적 충격 비교
+
+같은 방향으로 나눈 **주문 금액**에 대해 C(X) = X × k/10,000 × √(X/ADV)로 둡니다. X는 누적 절대 거래대금이며 k는 거래대금이 ADV와 같을 때의 충격률(bp)입니다. `cumulative_impact(slices, adv, impact_bps_at_adv)`는 각 주문 금액 q마다 C(X + |q|) − C(X)를 부과합니다. 중간 항이 소거되어 같은 방향의 분할 방식과 무관하게 합계가 같습니다. 마지막 소액 주문도 반영하기 위해 세제곱 차를 인수분해합니다. 반면 주문별 독립 비용 Σ C(|q|)는 n등분할 때 1/√n에 비례해 줄어듭니다. 예제에서 전체 거래대금과 ADV가 각각 10,000일 때 1·4·100등분하면 독립 비용은 20·10·2이고 누적 비용은 모두 20입니다.
+
+Python에서는 1~4,096개로 나눌 수 있습니다. 종목·방향·모주문이 바뀌면 별도로 집계합니다. 누적을 초기화할 시간 범위는 실험 전에 정해 고정합니다. 부호가 섞이면 오류입니다. [모주문 단위의 시장 충격 연구](https://arxiv.org/abs/1102.5457)를 참고한 민감도 계산으로 한 집계 구간 안에서 충격이 회복되지 않는다고 가정합니다. 영구적 변화, 시간에 따른 감쇠, 실제 체결 여부는 추정하지 않습니다. 같은 비용에는 한 가지 충격 모형을 사용하세요.

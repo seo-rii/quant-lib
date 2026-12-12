@@ -49,3 +49,32 @@ assert order_ledger(1000, events, fee_bps=10)["cash"] == 702.703
 |ACK 및 평가|702.703|0|3|.297|
 
 [주문 원장](ledger.ko.md) · [대기열](making.ko.md) · [거래 비용](costs.ko.md)
+
+## 취소 요청과 확인 사이의 체결
+
+[FIX 취소 경합](https://www.fixtrading.org/online-specification/order-state-changes/)을 두 관점에서 기록합니다. 현금 100, 수수료 0에서 99에 한 주를 주문하면 99를 예약합니다. 취소 요청 시점에는 예약과 대기열을 모두 유지합니다. 확인보다 체결이 먼저면 대기열의 주문은 사라집니다. 원장에 확인된 체결을 **한 번만** 반영하고 늦은 응답을 기록합니다. 대기열에는 취소할 주문이 없어 재취소하면 오류입니다. 큐의 예측만으로는 잔고를 바꾸지 않습니다.
+
+```python
+from apthq.ledger import order_ledger
+from apthq.making import passive_replay
+
+events = [
+    dict(type="submit", order_id="b", symbol="A", side="buy", quantity=1, limit=99),
+    dict(type="cancel", order_id="b"),
+    dict(type="fill", order_id="b", fill_id="x", quantity=1, price=99),
+    dict(type="cancel_ack", order_id="b"),
+]
+book = order_ledger(100, events)
+assert (book["cash"], book["holdings"]["A"], book["late_cancel_replies"]) == (1, 1, 1)
+queue = passive_replay(
+    [
+        dict(kind="place", id="b", mid=100, price=99, side="buy", units=1, ahead=0),
+        dict(kind="trade", mid=100, side="buy", price=99, units=1),
+    ],
+    inventory_limit=1,
+    initial_cash=100,
+)
+assert queue["cash"] == 1 and not queue["open_orders"]
+```
+
+부모 주문별 [집행 비용](costs.ko.md)은 실현 가격 차이와 놓친 수량을 나눠 설명합니다. 총비용이나 체결가에 포함된 스프레드를 원장 현금에서 다시 빼지 마세요.

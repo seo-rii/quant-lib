@@ -150,6 +150,48 @@ static void execution() {
     rejects([&] { ledger.apply({1, 0, 10}); });
 }
 
+// Paired with tests/test_execution_edges.py. All quantities fit signed 64-bit.
+static void exact_edges() {
+    for (Real last : {12.0L, 12.0000000000000001L}) {
+        Breakout b(3);
+        for (Real price : {10.0L, 11.0L, 12.0L}) assert(!b.push(price));
+        assert(b.push(last) == (last > 12 ? 1 : 0));
+    }
+    Breakout ticks(3);
+    for (Real price : {1000, 1100, 1200}) assert(!ticks.push(price));
+    assert(ticks.push(1201) == 1);
+    PassiveOrder exact(100, 1, 29);
+    exact.book_cancel_ratio(100, 100, 29, 100);
+    assert(exact.trade(100, -1).quantity == 1);
+    for (bool carry : {false, true}) {
+        PassiveOrder merged(100, 1, 1), split(100, 1, 1);
+        merged.book_cancel_ratio(100, 2, 1, 2, carry);
+        split.book_cancel_ratio(100, 1, 1, 2, carry);
+        split.book_cancel_ratio(100, 1, 1, 2, carry);
+        assert(merged.trade(100, -1).quantity == 1);
+        assert(split.trade(100, -1).quantity == (carry ? 1 : 0));
+    }
+    constexpr Units m = std::numeric_limits<Units>::max();
+    PassiveOrder huge(100, -1, m - 1);
+    huge.book_cancel_ratio(100, -m, m - 1, m);
+    assert(huge.trade(100, 1).quantity == -1);
+    PassiveOrder q(100, 1, 1);
+    rejects([&] { q.book_cancel_ratio(100, 1, 2, 1); });
+    rejects([&] { q.book_cancel_ratio(100, 1, 1, 0); });
+    rejects([&] { q.book_cancel_ratio(100, -m - 1, 1, 2); });
+    q.book_cancel_ratio(100, 1, 1, 2, true);
+    rejects([&] { q.book_cancel_ratio(100, 1, 1, 3, true); });
+    q.book_cancel_ratio(100, 1, 1, 2, true);
+    assert(q.ahead() == 0);
+    for (int d = 1; d < 16; ++d)
+        for (int n = 0; n <= d; ++n)
+            for (int size = 1; size < 128; ++size) {
+                PassiveOrder order(100, 3, 250);
+                order.book_cancel_ratio(100, size, n, d);
+                assert(order.ahead() == 250 - size * n / d);
+            }
+}
+
 static void passive() {
     assert(can_post(3, 2, 10, 5, 10));
     assert(!can_post(3, 2, 10, 6, 10));
@@ -446,6 +488,7 @@ int main() {
     windows();
     signals();
     execution();
+    exact_edges();
     passive();
     games();
     forecasts();

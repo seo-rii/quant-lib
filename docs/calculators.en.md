@@ -69,3 +69,24 @@ assert max(check["absolute_error"].values()) < 1e-6
 [`greek_check(spot, strike, years, rate, vol, kind="call", dividend=0, step=0.01)`](../apthq/options.py) reprices both sides of each perturbation. Spot, volatility and years use relative steps. The rate step is absolute. Use 0 < step < 0.5. Delta, vega and rho use central differences. Theta reverses the sign of the time-to-expiry derivative. Gamma uses [P(S+h) − 2P(S) + P(S−h)]/h². [Richardson extrapolation](https://ece.uwaterloo.ca/~dwharder/NumericalAnalysis/12Differentiation/richardson/complete.html) combines the `coarse` and `fine` differences as (4D(h/2) − D(h))/3. Compare `absolute_error` with the analytic Greeks over several step sizes. Cancellation can dominate tiny perturbations, particularly for gamma and near expiry.
 
 Use [exposure-based quote calibration](making.en.md) before applying inventory limits, [integer execution schedules](costs.en.md) for capacity constraints and [tree or Asian pricing](derivatives.en.md) for different exercise or payoff conventions. Suggested reading from the supplied list includes B9, chapters 3, 4.1 and 8.1–8.2 on numerical methods.
+
+## Quantity at an exact boundary
+
+```python
+import math
+from apthq.execution import target_order
+from apthq.pricing import position_size
+
+for lot in (1, 5):
+    order = target_order(50000, 50000, 0, 0.29, 99, 101, 200, lot=lot)
+    assert order["quantity"] == 145
+assert target_order(1, 0.30, 0, 1, 0.09, 0.10, 100)["quantity"] == 3
+below = math.nextafter(0.3003, 0.0)
+assert target_order(1, below, 0, 1, 0.09, 0.10, 100, fee_bps=10)["quantity"] == 2
+assert target_order(1, 0.3003, 0, 1, 0.09, 0.10, 100, fee_bps=10)["quantity"] == 3
+assert position_size(1, 0.2, 0.1, 0.3)["units"] == 3
+```
+
+For `target_order`, truncate equity × weight / mid toward zero before the position cap. Subtract current inventory, limit a buy by floor(cash / [ask × (1 + fee_bps/10,000)]) and truncate the order toward zero by lot. With shorts enabled, the target at weight −0.29 is −145 in the first example. The lot constraint applies to the order delta. `position_size` uses the loss at the stop including entry and exit fees.
+
+Both helpers convert each finite input using `Fraction(str(x))` **before** computing prices or ratios. The calculation treats the API's decimal representation as exact. Earlier float conversions can already have removed information, so pass integer ticks and minor currency units where possible. There is no blanket epsilon. In the second case, 0.3003 buys three units at 0.10 with 10 bp fees. The immediately smaller float buys two. `replay_book` retains exact cash changes between fills and rejects a negative balance. Public money summaries and equity marks use floats. See [boundary tests](../tests/test_execution_edges.py) and the [C++ comparison](contracts.en.md).

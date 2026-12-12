@@ -103,7 +103,7 @@ int main() {
 1. Before posting, call `can_post(position, bids, asks, quantity, cap)`. Supply outstanding bid and ask sizes as nonnegative totals, including orders awaiting cancel acknowledgement. The function checks the worst possible long and short positions independently. It rejects zero size. Check cash, self-crossing, venue limits and post-only eligibility separately.
 2. Create `PassiveOrder(ticks, quantity, ahead, fee_bps=0)` at acknowledgement. Positive quantities buy, negative sell. Set ahead to the displayed size already at that price. Later arrivals queue behind you. Read `ticks()`, signed `remaining()` and estimated `ahead()`. Feed events in exchange sequence.
 3. `book_cancel(ticks, quantity, rho=0)` attributes other same-side cancellations at this price to the queue ahead by fraction ρ ∈ [0, 1]. Positive means a bid was withdrawn, negative an ask. Compare independent runs with ρ = 0 and 1 to bound sensitivity. A cancellation alone never fills the order. Call `cancel(size)` for an acknowledged reduction of your own size and `cancel()` for full cancellation. Reprice by cancelling and joining anew.
-4. `trade(ticks, aggressor)` accepts actual volume traded at this price, positive for aggressive buying and negative for selling. Only opposite-side executions consume the queue. Each cancellation removes floor(ρ × absolute size) units ahead, capped by current depth. Negative passive fee_bps credits the rebate to Ledger. Apply the returned `Fill` exactly once. Do not replay the same volume against multiple independent orders at the same price. A touch, bar extreme or quote disappearance cannot identify a trade.
+4. `trade(ticks, aggressor)` accepts actual volume traded at this price, positive for aggressive buying and negative for selling. Only opposite-side executions consume the queue. By default each cancellation removes floor(ρ × absolute size) units ahead, capped by current depth. Negative passive fee_bps credits the rebate to Ledger. Apply the returned `Fill` exactly once. Do not replay the same volume against multiple independent orders at the same price. A touch, bar extreme or quote disappearance cannot identify a trade.
 5. For a nonempty fill, `markout(fill, future_mid)` returns signed gross ticks per unit. At fill time this measures spread capture. At a later horizon it includes subsequent price movement. Record the later mid only when it becomes available. Keep this diagnostic separate from realized cash and fees.
 
 ## Probability games
@@ -217,3 +217,24 @@ int main() {
 - We consulted the local course chapter `kaist/lect/docs/quant/06_backtesting_and_diagnostics.md` for asymmetric fees and size-dependent impact. [Zarinelli et al.](https://arxiv.org/abs/1412.2152) found a limited range of fit for square-root impact. Stress different coefficients and participation rates before relying on this approximation.
 
 See [Python/C++ policy differences](contracts.en.md) before sharing fixtures.
+
+## Exact queue cancellation
+
+`PassiveOrder::book_cancel_ratio(ticks, quantity, numerator, denominator, carry=false)` takes the signed **resting** cancellation size. Use 0 ≤ numerator ≤ denominator with a positive denominator. Values fit signed 64-bit integers. Size zero and the most negative signed value are invalid. Bitwise long division avoids forming the potentially overflowing product of size and numerator.
+
+```cpp
+#include "apthq.hpp"
+#include <cassert>
+
+int main() {
+    apthq::PassiveOrder bid(100, 1, 29);
+    bid.book_cancel_ratio(100, 100, 29, 100);
+    assert(bid.trade(100, -1).quantity == 1);
+    apthq::PassiveOrder ask(102, -1, 1);
+    ask.book_cancel_ratio(102, -1, 1, 2, true);
+    ask.book_cancel_ratio(102, -1, 1, 2, true);
+    assert(ask.trade(102, 1).quantity == -1);
+}
+```
+
+The default floors each event independently. In the second order, carrying the remainder lets two cancellations of one remove one unit ahead. With the default they would remove zero. Keep exactly the same numerator and denominator while a remainder is pending. Switching to a different ratio, per-event rounding or the floating `book_cancel` on the same level then raises an error. Carry ends on exhausting the queue ahead or closing the order. The original `book_cancel` uses platform-dependent `long double` arithmetic. Use the rational path for [portable fixtures](contracts.en.md).

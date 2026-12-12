@@ -5,6 +5,7 @@ https://www.web.stanford.edu/~boyd/papers/kelly.html
 """
 
 import math
+from fractions import Fraction
 
 from .metrics import _numbers
 
@@ -134,9 +135,12 @@ def position_size(equity, entry, stop, risk_fraction, lot=1, fee_bps=0.0):
         raise ValueError("positive inputs, distinct entry/stop, positive integer lot required")
     if min(_numbers([risk_fraction, fee_bps])) < 0 or risk_fraction > 1:
         raise ValueError("risk fraction in [0,1], fees nonnegative")
-    loss = abs(entry - stop) + (entry + stop) * fee_bps / 10000
-    units = math.floor(equity * risk_fraction / (lot * loss)) * lot
-    return {"units": units, "stop_loss": units * loss, "notional": entry * units}
+    capital, start, end, fraction, bps = (
+        Fraction(str(x)) for x in (equity, entry, stop, risk_fraction, fee_bps)
+    )
+    loss = abs(start - end) + (start + end) * bps / 10000
+    units = (capital * fraction // (lot * loss)) * lot
+    return {"units": units, "stop_loss": float(units * loss), "notional": float(start * units)}
 
 
 def kelly(probability, payoff, fraction=0.5, cap=1.0):
