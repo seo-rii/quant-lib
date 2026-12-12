@@ -120,6 +120,7 @@ def pbo(changes, blocks=8, objective="utility"):
         "pbo": failures_twice / (2 * mass),
         "splits": splits,
         "blocks": blocks,
+        "block_size": width,
         "objective": objective,
         "candidates": n,
         "observations": rows,

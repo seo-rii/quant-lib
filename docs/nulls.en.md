@@ -26,9 +26,13 @@ With these synthetic prices, momentum scores about 0.02557. Two of nine random m
 4. Refit the winner by rerunning **every supplied candidate on the same synthetic path**. Keep that maximum. Repeat with replacement. `null_maxima` stores the scores in draw order, `null_p95` is their nearest-rank 95th percentile. The p-value uses (exceedances+1)/(samples+1) with ties included. Differences within 1e−14 × max(1, |observed_max|) count as ties to reduce price reconstruction noise.
 5. Compare the result with untouched data and alternative cost assumptions. Fair independent signs conditional on all magnitudes are a stronger assumption than zero drift. Asymmetric shocks, price limits, jumps, dependence between signs and later volatility or a changing universe can invalidate this benchmark. The test does not account for undisclosed experiments or changes in the search procedure. A low p-value is evidence against this particular null, with no guarantee of positive economic value.
 
+## Keep the scoring start fixed
+
+`from_start` includes cash during indicator warm-up. `common_ready` simulates the whole path to initialize features, then starts every candidate flat at the latest eligible fill. Compute readiness from parameters and lag before looking at the path. Waiting for the first nonzero target would select the start from the outcome. The returned `scored_from` and `scored_intervals` match the observed comparison and every random search. With no shared interval, status is `incomparable`, `samples` is zero, `null_maxima` is empty and `pvalue` is null. See [training sensitivity](audit.en.md) to compare nested sample counts.
+
 ## Limits
 
-`null_search(prices, candidates, objective="utility", samples=39, seed=42, **options)` accepts 1–64 candidates, 1–999 simulations and an integer seed. The smallest possible p-value is 1/(samples+1), or 0.025 by default. Choose enough draws for the required resolution. Keep (samples+1) × price count × candidate count ≤ 1,000,000. Each mₜ must be strictly below one so both simulated directions keep prices positive. Synthetic price underflow or overflow stops the experiment instead of dropping a draw.
+`null_search(prices, candidates, objective="utility", samples=39, seed=42, eligibility="from_start", **options)` accepts 1–64 candidates, 1–999 simulations and an integer seed. The smallest possible p-value is 1/(samples+1), or 0.025 by default. Choose enough draws for the required resolution. Keep (samples+1) × price count × candidate count ≤ 1,000,000. Each mₜ must be strictly below one so both simulated directions keep prices positive. Synthetic price underflow or overflow stops the experiment instead of dropping a draw.
 
 ## References
 

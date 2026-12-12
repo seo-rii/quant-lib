@@ -27,6 +27,7 @@ Call `signal(name, prices, **params)` or import the named function from `apthq.s
 
 | Name and defaults after prices | First index | Rule and failure mode |
 | --- | --- | --- |
+| `cash()` | 0 | Deliberately stay flat with zero cash yield. Add this rule explicitly to include the no-trade option. |
 | `momentum(window=20, threshold=0.0)` | `w` | Take the sign of the simple return over `w` bars when magnitude exceeds the nonnegative decimal threshold. Oscillation near the threshold increases turnover. |
 | `breakout(window=20)` | `w` | Go long above the previous `w` closes, short below them. Hold through ties and inside moves. A false breakout can linger. |
 | `reversion(window=20, entry=2.0, exit=0.5)` | `w-1` | Fade a closing price z-score at or beyond ±entry. Exit a long at `z >= -exit` and a short at `z <= exit`. An opposite extreme reverses immediately. Persistent trends can hurt. Require `w >= 2` and `0 <= exit < entry`. |
@@ -37,6 +38,8 @@ Call `signal(name, prices, **params)` or import the named function from `apthq.s
 | `regression_trend(window=20, min_r2=0.25)` | `w-1` | Sign of log-price slope when R² ≥ `min_r2` in [0, 1]. Require `w >= 2`. A high in-window fit says little about future prices. |
 | `adaptive_trend(window=10, fast=2, slow=30)` | `w` | Sign of the change in Kaufman's adaptive average. Reduced smoothing lag on directional runs can make reversals abrupt. |
 | `ensemble(window=20)` | `w` | Average momentum, breakout and regression trend using the same `w >= 2`. All three can share directional risk. |
+
+`first_valid_decision("momentum", window=4)` returns 4 even if prices never move. With lag one the first possible fill is at index 5 and measuring one return needs prices through index 6. [Research comparisons](research.en.md) distinguish this history requirement from a first nonzero target or first actual trade.
 
 The close participates in the z-score mean and population standard deviation. Consequently the largest attainable absolute z-score is √(w−1). With four bars a threshold of two never fires. Floating-point results near exact ties can depend on rounding. Assess turnover and stability across nearby settings with held-out data, including higher costs and longer delays.
 

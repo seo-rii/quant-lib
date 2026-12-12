@@ -115,7 +115,7 @@ class SignalTests(unittest.TestCase):
                 self.assertEqual(len(p), len(positions))
                 self.assertTrue(all(-1.0 <= x <= 1.0 for x in positions))
                 self.assertIn(0.0, positions)
-                self.assertTrue(any(positions))
+                self.assertEqual(any(positions), name != "cash")
                 for size in range(len(p)):
                     self.assertEqual(signal(name, p[:size]), positions[:size])
                 self.assertEqual(signal(name, [12.5] * 100), [0.0] * 100)

@@ -29,7 +29,7 @@ Split the rows into equal contiguous blocks. Enumerate every choice of half the 
 | `pbo` | Fraction of selections below the held-out median rank, counting an exact midpoint as half. Identical candidates yield 0.5 under this neutral tie convention. |
 | `median_logit` | Weighted median of log(p/(1−p)) for held-out rank percentile p. Negative values indicate a typical rank below the midpoint. |
 | `mean_oos_score`, `loss_probability` | Average held-out objective and fraction of selections with strictly negative held-out **total return**. All summaries use training tie weights. |
-| `observations`, `candidates`, `blocks`, `splits`, `objective` | Input dimensions and evaluation settings. |
+| `observations`, `candidates`, `blocks`, `block_size`, `splits`, `objective` | Input dimensions and evaluation settings. |
 
 A winner can lose money every time while consistently outranking its peers. Compare `loss_probability` with `pbo`. Repeated or highly similar columns affect relative ranks, so log the candidate list and any deduplication policy before reviewing results.
 
@@ -44,3 +44,7 @@ This retrospective analysis can use later dates to select an earlier test winner
 The split and rank design follows Bailey, Borwein, López de Prado and Zhu, [The Probability of Backtest Overfitting](https://www.davidhbailey.com/dhbpapers/backtest-prob.pdf). Utility and neutral ties are choices in this implementation. Local references include `kaist/lect/docs/quant/03_validation_and_leakage.md` on PBO and `17_systematic_research_engineering.md` on recording every trial.
 
 This ranking diagnostic uses already generated paths. It does not refit a model or establish a temporal null. For a fixed strategy and benchmark, resample the same contiguous date blocks jointly to retain their covariance.
+
+## Match PBO to the search
+
+A return matrix alone cannot distinguish a deliberate cash rule from a long warm-up. In [audit](audit.en.md), `eligibility="common_ready"` starts each replay flat at the same first eligible fill, then passes exactly `scored_intervals` rows into PBO. For 8 training returns, momentum windows 1 and 3 and lag 1, scoring starts at 4. Two blocks then contain two returns each. Direct `pbo` users must align the matrix themselves. Inspect `block_size` against typical holding times and report the prespecified sensitivity table on training data. Small blocks and shared dates can make even 924 splits highly dependent.

@@ -193,6 +193,11 @@ def ensemble(prices: Iterable[float], window: int = 20) -> list[float]:
     return out
 
 
+def cash(prices: Iterable[float]) -> list[float]:
+    """Explicit no-trade policy, eligible from the first close, zero cash yield."""
+    return [0.0] * len(_indicator_prices(prices))
+
+
 STRATEGIES = {
     fn.__name__: fn
     for fn in (
@@ -206,6 +211,7 @@ STRATEGIES = {
         regression_trend,
         adaptive_trend,
         ensemble,
+        cash,
     )
 }
 
@@ -218,3 +224,26 @@ def signal(name: str, prices: Iterable[float], **params) -> list[float]:
         return STRATEGIES[name](prices, **params)
     except TypeError as exc:
         raise ValueError(f"invalid arguments for {name}: {exc}") from exc
+
+
+def first_valid_decision(name: str, **params) -> int:
+    """Earliest zero-based decision with a full history, even for a flat target."""
+    signal(name, [], **params)  # Validate parameters without observing any prices.
+    if name == "cash":
+        return 0
+    if name == "trend":
+        return params.get("slow", 30) - 1
+    if name == "macd":
+        return params.get("slow", 26) + params.get("smooth", 9) - 2
+    if name == "rsi_reversion":
+        return params.get("window", 14)
+    if name == "adaptive_trend":
+        return params.get("window", 10)
+    window = params.get("window", 20)
+    if name == "vol_momentum":
+        return max(window, params.get("risk_window", 20))
+    if name in ("reversion", "regression_trend"):
+        return window - 1
+    if name in ("momentum", "breakout", "ensemble"):
+        return window
+    raise ValueError("strategy has no readiness rule")

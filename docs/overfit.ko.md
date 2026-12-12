@@ -44,3 +44,7 @@ assert out["mean_oos_percentile"] == 0.25
 분할과 순위 계산은 Bailey, Borwein, López de Prado, Zhu의 [The Probability of Backtest Overfitting](https://www.davidhbailey.com/dhbpapers/backtest-prob.pdf)을 참고했습니다. 효용 점수와 동점 중립 처리는 이 구현에서 정한 방식입니다. 로컬 자료인 `kaist/lect/docs/quant/03_validation_and_leakage.md`의 PBO 절과 `17_systematic_research_engineering.md`의 실험 이력 기록 지침도 참고했습니다.
 
 이 지표는 미리 생성한 수익률 경로의 순위 진단입니다. 모델을 재적합하거나 시계열 귀무가설을 검정하지 않습니다. 고정 전략과 기준선은 같은 날짜 블록을 함께 재표집해 공분산을 유지하세요.
+
+## 후보 탐색과 PBO의 구간 맞추기
+
+수익률 행렬만 보면 의도적으로 현금을 보유한 후보와 지표를 준비 중인 후보를 구분할 수 없습니다. [audit](audit.ko.md)에 `eligibility="common_ready"`를 지정하면 모든 후보가 준비된 첫 체결 시점에 무포지션으로 시작해 `scored_intervals`개 행을 PBO에 전달합니다. 학습 수익률이 8개, 모멘텀 기간이 1과 3, 체결 지연이 1이면 인덱스 4에서 평가를 시작합니다. 블록이 두 개라면 각각 수익률 두 개씩입니다. `pbo`를 직접 호출할 때는 먼저 구간을 맞추세요. `block_size`를 보유 기간과 비교하고 학습 자료에서 미리 정한 민감도 표 전체를 보고합니다. 블록이 작고 같은 기간을 공유하면 분할이 924개라도 의존성이 클 수 있습니다.

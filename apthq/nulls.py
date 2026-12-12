@@ -25,7 +25,40 @@ def _null_path(start, magnitudes, rng):
     return prices
 
 
-def null_search(prices, candidates, objective="utility", samples=39, seed=42, **options):
+def _null_summary(observed, maxima):
+    """One prefix of a single simulated sequence, including near-equal maxima."""
+    if not maxima:
+        return {
+            "samples": 0,
+            "exceedances": None,
+            "pvalue": None,
+            "null_mean": None,
+            "null_median": None,
+            "null_p95": None,
+        }
+    samples = len(maxima)
+    # Simple-return reconstruction can lose a few ulps.
+    cutoff = observed - 1e-14 * max(1.0, abs(observed))
+    exceedances = sum(score >= cutoff for score in maxima)
+    return {
+        "samples": samples,
+        "exceedances": exceedances,
+        "pvalue": (exceedances + 1) / (samples + 1),
+        "null_mean": fmean(maxima),
+        "null_median": median(maxima),
+        "null_p95": sorted(maxima)[math.ceil(0.95 * samples) - 1],
+    }
+
+
+def null_search(
+    prices,
+    candidates,
+    objective="utility",
+    samples=39,
+    seed=42,
+    eligibility="from_start",
+    **options,
+):
     """One-sided max-score sign test conditional on the observed volatility path.
 
     Use training prices only. All candidates share each synthetic price path.
@@ -43,27 +76,27 @@ def null_search(prices, candidates, objective="utility", samples=39, seed=42, **
     magnitudes = [abs(change) for change in returns(path)]
     if max(magnitudes) >= 1:
         raise ValueError("absolute simple returns must be below 1 for sign randomization")
-    winner = compare(path, candidates, objective, **options)[0]
+    winner = compare(path, candidates, objective, eligibility, **options)[0]
     observed = winner["score"]
     rng = random.Random(seed)
     maxima = []
-    for _ in range(samples):
-        trial = _null_path(path[0], magnitudes, rng)
-        maxima.append(compare(trial, candidates, objective, **options)[0]["score"])
-    # Include near-equal scores when simple-return reconstruction loses a few ulps.
-    cutoff = observed - 1e-14 * max(1.0, abs(observed))
-    exceedances = sum(score >= cutoff for score in maxima)
+    if observed is not None:
+        for _ in range(samples):
+            trial = _null_path(path[0], magnitudes, rng)
+            maxima.append(
+                compare(trial, candidates, objective, eligibility, **options)[0]["score"]
+            )
     return {
-        "candidate": winner["candidate"],
+        "status": winner["status"],
+        "eligibility": eligibility,
+        "scored_from": winner["scored_from"],
+        "scored_intervals": winner["scored_intervals"],
+        "candidate": winner["candidate"] if observed is not None else None,
         "objective": objective,
         "trials_per_path": len(candidates),
         "observed_max": observed,
-        "samples": samples,
+        "requested_samples": samples,
         "seed": seed,
-        "exceedances": exceedances,
-        "pvalue": (exceedances + 1) / (samples + 1),
-        "null_mean": fmean(maxima),
-        "null_median": median(maxima),
-        "null_p95": sorted(maxima)[math.ceil(0.95 * samples) - 1],
+        **_null_summary(observed, maxima),
         "null_maxima": maxima,
     }

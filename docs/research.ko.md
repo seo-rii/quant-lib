@@ -43,6 +43,38 @@ print(out["stats"]["total_return"])
 - `experiment`는 검증 시작 때부터 미리 고정한 min(1, gross_limit) 비중과 비교합니다. 마지막 구간에서 같은 후보를 한 구간 지연, 비용 5bp 추가, 한 구간 지연과 비용 10bp 추가 조건으로 재평가합니다. `market`은 마지막 검증 종점까지의 시장 전체 진단이고 `stats`는 검증 수익률만 합친 결과입니다. `stress` 단독 호출은 입력 전체를 평가합니다.
 - `bootstrap`은 이미 계산한 순수익률에서 연속된 블록을 원형으로 이어 복원 추출합니다. 실험 기본값은 200회, 블록 크기 min(5, 검증 수익률 개수), 시드 42입니다. 분위수는 근처 관측값 간 의존성이 반복된다는 조건의 변동 폭입니다. 전략 선택의 불확실성과 시장 구조 변화는 반영하지 않습니다. 최종 구간을 따로 남겨 두고, 비용과 매개변수를 조금씩 바꾸고 최악의 구간을 살펴보세요. 검증 결과를 반복해서 보며 조정하면 독립성이 사라집니다.
 
+## 평가에 쓰는 구간
+
+`compare`, `walk_forward`, `experiment`, [audit](audit.ko.md), [null_search](nulls.ko.md)에 `eligibility`를 지정합니다. 기본값 `from_start`는 첫 구간부터 모두 채점합니다. 지표 준비 중에는 현금 수익률이 0입니다. 각 후보의 학습 점수와 함께 아래 인덱스를 확인하세요. 0부터 셉니다.
+
+| 필드 | 의미 |
+| --- | --- |
+| `first_valid_decision` | 가격의 실제 움직임과 무관하게 지표 계산에 필요한 이력이 처음 확보되는 종가 |
+| `first_fill_opportunity` | 첫 판단 시점에 체결 지연을 더한 값. 마지막 거래 가능 시점을 넘을 수 있음 |
+| `eligible_intervals` | max(0, 수익률 개수 − 첫 체결 가능 시점) |
+| `first_nonzero_decision` | 공매도 제한을 반영한 뒤 처음으로 목표 비중이 0이 아닌 시점. 공통 평가 시작 전 이력도 포함 |
+| `first_fill_index` | 평가 구간에서 최초로 실제 거래가 발생한 시점. 신호가 없거나 거래 보류 조건에 걸리면 null |
+| `scored_from`, `scored_intervals` | 모든 후보에 공통으로 적용하는 평가 시작 종가와 수익률 개수 |
+
+`eligibility="common_ready"`는 모든 후보의 첫 체결 가능 시점 중 가장 늦은 시점부터 무포지션으로 평가합니다. 지표에는 앞선 가격을 그대로 쓰고 체결 지연은 한 번 적용합니다. 무작위 경로 재탐색과 PBO 행렬에도 같은 기준을 씁니다. 준비가 끝난 뒤에도 신호가 없어 현금 상태인 전략은 유효합니다. 무거래 자체를 검정하려면 `{"name":"cash"}`를 후보에 넣습니다. 공통 구간이 하나도 없으면 `compare`는 전부 `incomparable`과 null 점수를 반환하고, 순차 검증에서는 오류로 선택을 중단합니다.
+
+```python
+from apthq.research import compare, grid
+
+p = [100, 101, 102, 100, 99, 98, 97, 96, 95]
+rules = grid("momentum", window=[1, 4])
+old = compare(p[:5], rules, lag=1)
+assert old[0]["status"] == "no_eligible_intervals" and old[0]["score"] == 0
+assert old[1]["stats"]["trade_bars"] == 2 and round(old[1]["score"], 6) == -0.058824
+assert all(r["score"] is None for r in compare(p[:5], rules, eligibility="common_ready"))
+```
+
+## 기준 전략의 진입 시점
+
+`experiment`와 `audit`의 `references`는 고정 비중 기준 전략을 두 시점에서 모두 계산합니다. `reference_timing`으로 `reference`에 쓸 결과를 고릅니다. `experiment` 기본값 `precommitted`는 검증 시작 시점부터 체결하도록 미리 주문합니다. `audit` 기본값 `selection_lag`는 후보 선택 시점에 주문해 max(start, train_end + lag)부터 체결 가능합니다. 공백이 체결 지연 이상이면 두 기준의 진입 시점이 같습니다. 각 검증 구간이나 홀드아웃의 `first_fill_index`와 `reference_first_fill_index`로 실제 첫 거래 시점을 확인합니다.
+
+종가 100~119, 학습 12구간, 모멘텀 3, 돌파 5, 지연 2, 비용 0에서 공백이 0이면 사전 주문 기준은 112에 진입해 +6.25%입니다. 선택된 모멘텀과 선택 후 주문 기준은 114에 진입해 +4.386%입니다. 공백을 2로 두면 셋 모두 119까지 +4.386%입니다. `fold_boundary="flat_to_flat"`은 구간마다 청산하고 새로 진입한다는 뜻입니다. 연속 운용은 바뀐 보유 비중을 다음 구간으로 넘겨 이 거래를 줄일 수 있습니다. 비용을 비교할 때 경계 처리부터 맞추세요.
+
 ## 지표 읽기
 
 `performance`에는 단순 수익률을 소수로 넣습니다. `periods=1`이면 한 구간 단위입니다. 하루 한 관측이며 1년에 거래일 252일을 가정할 때만 252를 사용하세요. 평균과 risk_free는 구간당 값입니다. 변동성은 표본표준편차에 √periods를 곱합니다. 샤프 비율은 초과수익 평균을 표본표준편차로 나누고 √periods를 곱합니다. 소르티노 비율의 분모는 양의 초과수익을 0으로 놓은 전체 구간 제곱평균의 제곱근입니다. 정의되지 않는 비율은 null입니다. 복리 환산율은 최종 자산을 periods/count 제곱한 뒤 1을 뺀 값입니다. 칼마 비율은 이를 최대낙폭으로 나눕니다. 낙폭에는 초기 자산도 포함합니다. 고점 미회복 기간은 직전 최고 자산에 못 미친 연속 관측 횟수이고 승률은 양의 수익률 구간 비율입니다.

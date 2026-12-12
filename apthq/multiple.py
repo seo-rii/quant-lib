@@ -9,9 +9,62 @@ https://davidhbailey.com/dhbpapers/deflated-sharpe.pdf
 """
 
 import math
+from fractions import Fraction
 from statistics import NormalDist, fmean, stdev
 
 from .metrics import _numbers
+
+
+def test_budget(assets, simulations=199, observations=120, directions=1, windows=1, alpha=0.05):
+    """Plan a family of pair tests before observing p-values or selecting pairs.
+
+    The plus-one Monte Carlo floor must reach Holm's first threshold.
+    Feasibility applies the per-call bounds of pairs.engle_granger.
+    """
+    if any(
+        type(v) is not int or v < 1
+        for v in (assets, simulations, observations, directions, windows)
+    ):
+        raise ValueError("positive integer counts required")
+    if assets < 2 or observations < 16 or not 0 < _numbers([alpha])[0] < 1:
+        raise ValueError("need at least two assets, 16 observations and alpha in (0,1)")
+    pairs = assets * (assets - 1) // 2
+    family = pairs * directions * windows
+    # Preserve the decimal threshold at equality, e.g. 0.05 / 10 = 1/200.
+    threshold = Fraction(str(alpha)) / family
+    minimum = math.ceil(1 / threshold) - 1
+    cap = min(1999, 2_000_000 // observations) if observations <= 50000 else 0
+    warnings = []
+    if simulations < minimum:
+        warnings.append("Monte Carlo resolution cannot reach the first Holm cutoff")
+    if not 19 <= simulations <= 1999:
+        warnings.append("engle_granger requires 19..1999 simulations")
+    if observations * simulations > 2_000_000:
+        warnings.append("observations x simulations exceeds 2M")
+    if observations > 50000:
+        warnings.append("engle_granger limits observations to 50000")
+    if minimum > 1999:
+        warnings.append("required simulations exceed 1999")
+    if minimum * observations > 2_000_000:
+        warnings.append("observations x required simulations exceeds 2M")
+    return {
+        "assets": assets,
+        "pairs": pairs,
+        "directions": directions,
+        "windows": windows,
+        "family_size": family,
+        "alpha": alpha,
+        "observations": observations,
+        "simulations": simulations,
+        "min_pvalue": 1 / (simulations + 1),
+        "first_holm": float(threshold),
+        "min_simulations": minimum,
+        "resolution_sufficient": simulations >= minimum,
+        "max_simulations": cap,
+        "feasible": max(19, minimum) <= cap,
+        "requested_feasible": 19 <= simulations <= cap,
+        "warnings": warnings,
+    }
 
 
 def adjust_pvalues(pvalues, method="holm", alpha=0.05):

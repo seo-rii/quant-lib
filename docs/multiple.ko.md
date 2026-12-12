@@ -43,3 +43,28 @@ print(fixed["psr"], search["benchmark"], search["dsr"])
 로컬 퀀트 강의 3·17장에서 비교 집합과 실험 기록 원칙을 참고했습니다. [statsmodels](https://www.statsmodels.org/stable/generated/statsmodels.stats.multitest.multipletests.html)와 [R p.adjust](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/p.adjust.html)에서 보정법을, [Bailey와 López de Prado 논문 식 1~2](https://davidhbailey.com/dhbpapers/deflated-sharpe.pdf)에서 선택 편향 기준값을 대조했습니다.
 
 선택 전에 가설군을 정의하고 실패·중복 인자·후속 실험을 같은 family ID로 연결하세요. effective_trials의 가정과 민감도를 남기세요. 고유값 요약만으로 시행 수를 확정하기 어렵습니다. **평균** 비교에는 같은 날짜의 차이와 [HAC](factors.ko.md)를 씁니다. 샤프 자체는 [Lo의 연구](https://rpc.cfainstitute.org/research/financial-analysts-journal/2002/the-statistics-of-sharpe-ratios)를 참고하세요. PSR의 표본 수를 유효 표본 수로 바꾸는 것만으로 시계열 의존성이 보정되지는 않습니다.
+
+## 페어 탐색 전에 모의실험 횟수 정하기
+
+```python
+from apthq.multiple import test_budget
+
+plan = test_budget(6, simulations=199, observations=120)
+assert plan["family_size"] == 15 and plan["min_simulations"] == 299
+assert plan["feasible"] and not plan["resolution_sufficient"]
+assert test_budget(5, directions=2, windows=3)["family_size"] == 60
+```
+
+자산 n개에서 순서를 무시한 페어 수는 n(n−1)/2입니다. 회귀 방향과 학습창 개수를 곱하면 검정군 크기 m입니다. Y를 X에 회귀하고 X를 Y에 회귀하는 두 방향을 모두 시도하면 2배로 셉니다. 추가 설정과 앞서 시도한 탐색도 검정군 정의에 반영하세요. [1을 더하는 몬테카를로 보정](https://pubmed.ncbi.nlm.nih.gov/21044043/)에서 가능한 최소 p값은 1/(B+1)입니다. [Holm 보정](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/p.adjust.html)으로 하나라도 기각하려면 α/m에 도달해야 하므로 B가 최소 ceil(m/α)−1회 필요합니다. α = 0.05에서 한 방향과 학습창 한 개를 쓸 때의 값입니다.
+
+| 자산 수 | m | 첫 임계값 | 최소 B |
+| --- | --- | --- | --- |
+| 5 | 10 | 0.005000 | 199 |
+| 6 | 15 | 0.003333 | 299 |
+| 14 | 91 | 0.000549 | 1,819 |
+| 15 | 105 | 0.000476 | 2,099 |
+| 20 | 190 | 0.000263 | 3,799 |
+
+`resolution_sufficient`는 요청한 B가 이 해상도를 만족하는지, `requested_feasible`은 요청한 B로 [페어 검정](pairs.ko.md)을 호출할 수 있는지 나타냅니다. `feasible`은 허용 범위 안에 임계값에 도달할 B가 존재하는지 표시합니다. 호출당 관측 수는 16~50,000개, 모의실험 횟수는 19~1,999회, 두 수의 곱은 200만 이하입니다. 자산이 14개여도 관측 수가 2,000개면 최대 1,000회여서 기각이 불가능합니다. 실행 전에 `warnings`를 확인하세요.
+
+해상도가 충분해도 검정력과 모형의 타당성은 따로 평가해야 합니다. Holm 보정은 각각 유효한 p값 사이의 의존을 허용합니다. 같은 시드와 같은 길이로 검정하면 모의 귀무분포가 같아 무관한 페어에서도 분포 추정 오차가 함께 움직입니다. 사전 정의한 검정을 빠짐없이 세고 기준 모형을 확인한 뒤 p값을 보기 전에 반복 수를 고정합니다.

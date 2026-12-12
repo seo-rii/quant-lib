@@ -28,7 +28,9 @@ print(out["candidate"], out["observed_max"], out["exceedances"], out["pvalue"])
 
 ## 한도
 
-`null_search(prices, candidates, objective="utility", samples=39, seed=42, **options)`에 후보 1~64개, 반복 수 1~999, 정수 시드를 넣습니다. 가능한 최소 p값은 1/(samples+1)로 기본값에서는 0.025입니다. 필요한 해상도에 맞춰 반복 수를 정하세요. (samples+1) × 가격 개수 × 후보 개수는 1,000,000 이하여야 합니다. 어느 부호를 뽑아도 가격이 양수가 되도록 모든 mₜ가 1보다 작아야 합니다. 모의 가격이 수치 표현 범위를 벗어나면 해당 경로를 임의로 제외하지 않고 실험을 중단합니다.
+`from_start`는 지표 준비 중의 현금 구간도 포함합니다. `common_ready`는 전체 경로로 지표를 준비하고 모든 후보의 첫 체결 기회 중 가장 늦은 시점에 무포지션으로 시작합니다. 준비 시점은 모수와 지연만으로 정합니다. 처음으로 목표 비중이 0이 아닌 때를 쓰면 경로에 따라 평가 시작점이 달라집니다. 실제 비교와 매 무작위 탐색에 같은 `scored_from`과 `scored_intervals`를 적용합니다. 공통 구간이 없으면 `incomparable` 상태와 함께 `samples`는 0, `null_maxima`는 빈 목록, `pvalue`는 null입니다. [학습 구간 민감도](audit.ko.md)에서 중첩된 반복 수를 비교할 수 있습니다.
+
+`null_search(prices, candidates, objective="utility", samples=39, seed=42, eligibility="from_start", **options)`에 후보 1~64개, 반복 수 1~999, 정수 시드를 넣습니다. 가능한 최소 p값은 1/(samples+1)로 기본값에서는 0.025입니다. 필요한 해상도에 맞춰 반복 수를 정하세요. (samples+1) × 가격 개수 × 후보 개수는 1,000,000 이하여야 합니다. 어느 부호를 뽑아도 가격이 양수가 되도록 모든 mₜ가 1보다 작아야 합니다. 모의 가격이 수치 표현 범위를 벗어나면 해당 경로를 임의로 제외하지 않고 실험을 중단합니다.
 
 ## 참고 자료
 

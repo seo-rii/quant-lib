@@ -43,6 +43,38 @@ A position of 1 entered at 10, exited at 11, with 100 bps one-way cost earns 10%
 - `experiment` also tracks a known constant positive exposure min(1, gross_limit) from each test start. It recomputes the same last winner at one extra bar of lag, an extra 5 bps, and one extra bar plus 10 bps. `market` describes the price prefix through the last completed fold. `stats` covers only concatenated test returns. `stress` alone uses the whole provided path.
 - `bootstrap` resamples contiguous circular blocks of realized net returns with replacement. The experiment uses 200 paths, block length min(5, test return count), seed 42 by default. Quantiles describe conditional variation assuming reusable local dependence. They omit selection uncertainty and structural breaks. Keep an untouched final segment, vary costs, compare adjacent parameter choices and check the worst fold. Repeatedly tuning on held-out results uses up their independence.
 
+## Which intervals count?
+
+`compare`, `walk_forward`, `experiment`, [audit](audit.en.md) and [null_search](nulls.en.md) take `eligibility`. The default `from_start` includes every interval and earns zero in cash through warm-up. For each training trial read these zero-based indices alongside its score.
+
+| Field | Meaning |
+| --- | --- |
+| `first_valid_decision` | First close with enough history, independent of realized prices |
+| `first_fill_opportunity` | First valid decision plus lag, possibly beyond the last tradable close |
+| `eligible_intervals` | max(0, number of returns − first fill opportunity) |
+| `first_nonzero_decision` | First nonzero target after any long-only clipping, including the warm-up history used by a common replay |
+| `first_fill_index` | First actual trade in the scored replay. A band or quiet signal can leave it null |
+| `scored_from`, `scored_intervals` | First scored close and number of returns scored for every candidate |
+
+With `eligibility="common_ready"`, start flat at the latest first fill opportunity, retaining the observed price prefix for indicators. Lag the decision exactly once. Apply this same rule to randomized searches and the PBO matrix. A strategy that stays flat after becoming eligible remains a candidate. Include `{"name":"cash"}` explicitly to test no trading. If there is no common interval, `compare` marks all rows `incomparable` with null scores. Walk-forward selection stops with a validation error.
+
+```python
+from apthq.research import compare, grid
+
+p = [100, 101, 102, 100, 99, 98, 97, 96, 95]
+rules = grid("momentum", window=[1, 4])
+old = compare(p[:5], rules, lag=1)
+assert old[0]["status"] == "no_eligible_intervals" and old[0]["score"] == 0
+assert old[1]["stats"]["trade_bars"] == 2 and round(old[1]["score"], 6) == -0.058824
+assert all(r["score"] is None for r in compare(p[:5], rules, eligibility="common_ready"))
+```
+
+## Compare reference entry times
+
+`experiment` and `audit` always report both constant-weight variants in `references`. Their `reference_timing` argument selects `reference`. The default in `experiment` is `precommitted` with the order known by the test start. In `audit` it is `selection_lag`, allowing entry at max(start, train_end + lag). When the gap covers the lag, both references start together. Check `first_fill_index` and `reference_first_fill_index` in each fold or audit holdout for realized entry times.
+
+On closes 100 through 119 with 12 training intervals, momentum 3, breakout 5, lag 2 and zero costs, gap 0 gives a precommitted entry at 112 and +6.25%. The selected momentum and lagged reference enter at 114 and earn +4.386%. Gap 2 gives all three +4.386% through 119. `fold_boundary="flat_to_flat"` means liquidation and re-entry at each fold boundary. A continuous allocation replay can carry drifted holdings and avoid those trades. Compare costs only after matching the boundary convention.
+
 ## Reading the metrics
 
 Use simple decimal returns in `performance`. `periods=1` gives per-interval units. Choose 252 only when one observation represents a trading day and the intended year has 252 such intervals. Mean and risk_free are per bar. Volatility is sample deviation times √periods. Sharpe uses excess mean divided by sample deviation and scales by √periods. Sortino uses the RMS of negative excess returns over all intervals. Undefined ratios are null. Compound rate is ending wealth raised to periods/count minus one. Calmar divides it by max drawdown. Drawdown includes initial capital, and underwater duration counts consecutive observations below a running peak. Win rate counts positive intervals.

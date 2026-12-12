@@ -43,3 +43,28 @@ The default treats all trials as independent. A justified integer effective coun
 Local quant notes, chapters 3 and 17, motivated the comparison family and experiment history. We checked [statsmodels](https://www.statsmodels.org/stable/generated/statsmodels.stats.multitest.multipletests.html) and [R p.adjust](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/p.adjust.html) for the corrections and [Bailey and López de Prado, equations 1–2](https://davidhbailey.com/dhbpapers/deflated-sharpe.pdf) for the selection benchmark.
 
 Define the hypothesis family before selection. Keep failures, repeated parameters and follow-ups under one family ID. Report sensitivity of effective_trials. An eigenvalue heuristic alone cannot justify a trial count. Use paired differences and [HAC](factors.en.md) to assess **mean** differences. For Sharpe itself see [Lo](https://rpc.cfainstitute.org/research/financial-analysts-journal/2002/the-statistics-of-sharpe-ratios). Substituting an effective sample size into PSR does not provide dependence-robust Sharpe inference.
+
+## Plan Monte Carlo resolution before scanning pairs
+
+```python
+from apthq.multiple import test_budget
+
+plan = test_budget(6, simulations=199, observations=120)
+assert plan["family_size"] == 15 and plan["min_simulations"] == 299
+assert plan["feasible"] and not plan["resolution_sufficient"]
+assert test_budget(5, directions=2, windows=3)["family_size"] == 60
+```
+
+For n assets the unordered pair count is n(n−1)/2. Multiply by regression directions and window choices to get family size m. Count both directions when trying both Y on X and X on Y. Include all additional variants or prior searches in the family definition. The [plus-one Monte Carlo rule](https://pubmed.ncbi.nlm.nih.gov/21044043/) has a floor of 1/(B+1). At least one [Holm](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/p.adjust.html) rejection requires reaching α/m, so B must be at least ceil(m/α)−1. At α = 0.05 with one direction and one window the requirements are as follows.
+
+| Assets | m | First cutoff | Minimum B |
+| --- | --- | --- | --- |
+| 5 | 10 | 0.005000 | 199 |
+| 6 | 15 | 0.003333 | 299 |
+| 14 | 91 | 0.000549 | 1,819 |
+| 15 | 105 | 0.000476 | 2,099 |
+| 20 | 190 | 0.000263 | 3,799 |
+
+`resolution_sufficient` checks the requested B against this floor. `requested_feasible` checks the [pair test](pairs.en.md) limits for the requested B. `feasible` means **some** allowed B reaches the cutoff. Each call requires 16–50,000 observations, 19–1,999 simulations and observations × B ≤ 2 million. For 14 assets and 2,000 observations the cap falls to 1,000 and rejection becomes impossible. Inspect `warnings` before spending the budget.
+
+Resolution alone says nothing about power or model validity. Holm permits dependence among valid p-values. Reusing the same seed and length creates a common simulated null distribution for these tests. Its estimation errors co-move, even across unrelated pairs. Count every prespecified test, check the reference model and fix the simulation budget before looking at p-values.
