@@ -52,3 +52,15 @@ print(out["stats"]["total_return"])
 ### 참고한 자료
 
 [시계열 분할 안내](https://scikit-learn.org/stable/modules/generated/sklearn.model_selection.TimeSeriesSplit.html)에서 확장 학습 구간과 간격을, [Bailey 등의 연구](https://doi.org/10.2139/ssrn.2811989)에서 반복적인 후보 선택의 함정을 참고했습니다. [Lo의 연구](https://rpc.cfainstitute.org/research/financial-analysts-journal/2002/the-statistics-of-sharpe-ratios)는 자기상관이 있을 때 샤프 비율의 제곱근 환산이 왜곡될 수 있음을 설명합니다. [arch 안내서](https://bashtage.github.io/arch/doc/bootstrap/timeseries-bootstraps.html)는 원형 블록 추출을 설명합니다. 이 자료들을 웹에서 열람해 표준 라이브러리로 직접 구현했습니다.
+
+## 결정 시점 맞추기
+
+t=0에 10을 보고 50%를 요청합니다. 한 구간 뒤 t=1에 12로 매수하고 t=2에 15로 평가합니다. 자본 100 중 50을 매수해 현금 50이 남고 62.5에 청산합니다. 편도 10bp면 최종 자산은 112.3875입니다. 가장 긴 예열 구간 이후로 첫 결정을 통일하고 지표 계산에는 이전 관측치를 유지합니다. 이력이 부족한 후보의 제외 이유를 기록합니다. 독립 구간은 청산 후 현금을 재설정합니다. 연속 운용은 변동된 비중·미체결 주문·비용·학습 상태를 이어갑니다. [시각](data-contract.ko.md) · [회계](accounting.ko.md)
+```python
+from apthq.backtest import backtest
+
+assert (
+    abs(100 * backtest([10, 12, 15], [0.5, 0, 0], lag=1, fee_bps=10)["equity"][-1] - 112.3875)
+    < 1e-9
+)
+```

@@ -52,3 +52,15 @@ Historical VaR is the nearest-rank quantile of losses −r. CVaR averages the wo
 ### Source notes
 
 The [time-series split guide](https://scikit-learn.org/stable/modules/generated/sklearn.model_selection.TimeSeriesSplit.html) illustrates expanding prefixes and a gap. [Bailey et al.](https://doi.org/10.2139/ssrn.2811989) discuss repeated strategy selection. [Lo](https://rpc.cfainstitute.org/research/financial-analysts-journal/2002/the-statistics-of-sharpe-ratios) explains why serial correlation can distort square-root Sharpe scaling. The [arch resampling guide](https://bashtage.github.io/arch/doc/bootstrap/timeseries-bootstraps.html) describes circular blocks. These online sources informed the independent standard-library implementations.
+
+## Align decisions
+
+At t=0 see 10, request 50%. At t=1 buy at 12 with lag one. At t=2 mark at 15. Starting at 100, spend 50, retain 50 cash and liquidate 62.5 of stock. At 10 bp per side final equity is 112.3875. Use a common first eligible decision after the longest warm-up, retaining prefix observations for features. Record any candidate excluded for insufficient history. Independent folds reset cash and close trades. For continuous execution carry drifted positions, pending orders, fees and fitted state between decisions. See [time](data-contract.en.md) and [accounting](accounting.en.md).
+```python
+from apthq.backtest import backtest
+
+assert (
+    abs(100 * backtest([10, 12, 15], [0.5, 0, 0], lag=1, fee_bps=10)["equity"][-1] - 112.3875)
+    < 1e-9
+)
+```

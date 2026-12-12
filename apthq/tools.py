@@ -31,7 +31,7 @@ from . import (
 from .backtest import backtest, replay, trade_cost
 
 
-def read_csv(path, time_format=None):
+def read_dataset(path, time_format=None, metadata=None):
     """Load explicitly selected, UTF-8 CSV with numeric columns. Optional first time column."""
     with open(path, "r", encoding="utf-8-sig", newline="") as file:
         reader = csv.reader(file, strict=True)
@@ -48,6 +48,7 @@ def read_csv(path, time_format=None):
         cols = {k: [] for k in header[offset:]}
         if not 1 <= len(cols) <= 32:
             raise ValueError("need 1..32 numeric columns")
+        timestamps = []
         previous = None
         for i, row in enumerate(reader, 2):
             if len(row) != len(header) or i > 50001 or (i - 1) * len(cols) > 200000:
@@ -69,6 +70,7 @@ def read_csv(path, time_format=None):
                 ):
                     raise ValueError("timestamps must strictly increase")
                 previous = stamp
+                timestamps.append(row[0])
             for k, value in zip(cols, row[offset:]):
                 try:
                     number = float(value)
@@ -79,7 +81,20 @@ def read_csv(path, time_format=None):
                 cols[k].append(number)
     if not next(iter(cols.values())):
         raise ValueError("empty CSV")
-    return cols
+    if metadata is not None and not isinstance(metadata, dict):
+        raise ValueError("metadata must be a mapping")
+    return {
+        "columns": cols,
+        "timestamps": timestamps if offset else None,
+        "time_column": header[0] if offset else None,
+        "time_format": time_format,
+        "metadata": dict(metadata or {}),
+    }
+
+
+def read_csv(path, time_format=None):
+    """Preserve the original columns-only interface."""
+    return read_dataset(path, time_format)["columns"]
 
 
 def _array(item, maximum=50000):
