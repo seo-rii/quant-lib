@@ -31,6 +31,7 @@ def main(argv=None):
         item.add_argument(
             "--time-format", help="datetime.strptime format for the first CSV column"
         )
+        item.add_argument("--rows", type=int, help="load only the first N data rows")
         item.add_argument("--csv", help="preload numeric CSV columns for @name references")
     pack = sub.add_parser("bundle", help="inline Python library symbols or the C++ header")
     pack.add_argument("entry")
@@ -75,9 +76,11 @@ def main(argv=None):
                 "resampling": result["resampling"],
             }
         else:
-            if args.time_format and not args.csv:
-                raise ValueError("--time-format requires --csv")
-            dataset = read_dataset(args.csv, args.time_format) if args.csv else {}
+            if (args.time_format or args.rows is not None) and not args.csv:
+                raise ValueError("--rows and --time-format require --csv")
+            dataset = (
+                read_dataset(args.csv, args.time_format, max_rows=args.rows) if args.csv else {}
+            )
             columns = dataset.get("columns", {})
             if args.command == "mcp":
                 from .server import serve

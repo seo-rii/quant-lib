@@ -1,8 +1,10 @@
 """Produce inspectable source for local review without running the entry point."""
 
 import ast
+import io
 import re
 import textwrap
+import tokenize
 from pathlib import Path
 
 MODULES = (
@@ -83,7 +85,13 @@ def _python(source):
     tree = ast.parse(source)
     nodes, headers, exports = _library()
     lines = source.splitlines(keepends=True)
-    bindings, top = [], None
+    imports = []
+    tokens = list(tokenize.generate_tokens(io.StringIO(source).readline))
+    names = {t.string for t in tokens if t.type == tokenize.NAME}
+    factory = "_apthq_imports"
+    while factory in names:
+        factory += "_"
+    comments = {t.start[0]: t.string for t in tokens if t.type == tokenize.COMMENT}
     for node in ast.walk(tree):
         if isinstance(node, ast.Import) and any(
             a.name.split(".")[0] == "apthq" for a in node.names
@@ -103,16 +111,15 @@ def _python(source):
             .strip()
         ):
             raise ValueError("keep each library import on its own line")
+        bindings = []
         for alias in node.names:
             if alias.name.startswith("_") or alias.name not in exports[name]:
                 raise ValueError("unknown public symbol " + alias.name)
             bindings.append((alias.asname or alias.name, alias.name))
-        if top is None:
-            top = node.lineno - 1
-        lines[node.lineno - 1 : node.end_lineno] = [""] * (node.end_lineno - node.lineno + 1)
-    if top is None:
+        imports.append((node, bindings))
+    if not imports:
         raise ValueError("no apthq imports")
-    pending = [k for _, k in bindings]
+    pending = [k for _, group in imports for _, k in group]
     needed = set()
     while pending:
         key = pending.pop()
@@ -133,28 +140,33 @@ def _python(source):
                 emitted.add(code)
         if pieces:
             body.append("# apthq/" + name + ".py\n" + headers[name] + "\n".join(pieces))
-    aliases, symbols = zip(*bindings)
-    if len(set(aliases)) != len(aliases):
-        raise ValueError("duplicate local import name")
-    factory = "_apthq_imports"
-    if any(isinstance(n, ast.Name) and n.id == factory for n in ast.walk(tree)):
-        raise ValueError("reserved bundler name " + factory)
-    lines[top] = (
+    # Build a single private table, then bind each name where the import occurred.
+    # Re-importing an alias after assignment is valid. Comments stay on their row.
+    symbols = list(dict.fromkeys(k for _, group in imports for _, k in group))
+    setup = (
         CREDIT
         + "def "
         + factory
         + "():\n"
         + textwrap.indent("\n".join(body), "    ")
-        + "\n    return ("
-        + ", ".join(symbols)
-        + ",)\n("
-        + ", ".join(aliases)
-        + ",) = "
+        + "\n    return {"
+        + ", ".join(repr(k) + ": " + k for k in symbols)
+        + "}\n"
         + factory
-        + "()\ndel "
+        + " = "
         + factory
-        + "\n"
+        + "()\n"
     )
+    for idx, (node, group) in enumerate(imports):
+        a, b = node.lineno - 1, node.end_lineno
+        repl = [comments.get(n, "") + "\n" for n in range(a + 1, b + 1)]
+        binding = "\n".join(f"{alias} = {factory}[{key!r}]" for alias, key in group)
+        repl[0] = binding + ("  " if repl[0].strip() else "") + repl[0]
+        if idx == 0:
+            repl[0] = setup + repl[0]
+        if idx == len(imports) - 1:
+            repl[-1] += "del " + factory + "\n"
+        lines[a:b] = repl
     result = "".join(lines)
     compile(result, "<bundle>", "exec")
     return result

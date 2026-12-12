@@ -55,8 +55,19 @@ def _append(path, record):
     with open(dest, "a+b", opener=lambda p, flags: os.open(p, flags, 0o600)) as f:
         f.seek(0)
         parent = record.get("parent_trial_id")
-        prior = []
+        prior, overlap = [], []
+        span = record.get("holdout_range")
+        src = record.get("dataset", {}).get("source_id")
         for prev in _records(f):
+            prev_span = prev.get("holdout_range")
+            if (
+                span
+                and prev_span
+                and prev.get("opened")
+                and src == prev.get("dataset", {}).get("source_id")
+                and max(span[0], prev_span[0]) < min(span[1], prev_span[1])
+            ):
+                overlap.append(prev["trial_id"])
             if prev.get("trial_id") == record["trial_id"]:
                 raise ValueError("duplicate trial_id")
             if parent and prev.get("trial_id") == parent:
@@ -73,7 +84,8 @@ def _append(path, record):
             record.update(
                 previous_views=len(prior),
                 last_view=prior[-1] if prior else None,
-                holdout_role="development" if prior else "first_recorded_use",
+                overlap_views=overlap,
+                holdout_role="development" if prior or overlap else "first_recorded_use",
             )
         line = _canonical(
             {"schema": "apthq/v2", "record": record, "checksum": _fingerprint(record)}
@@ -171,6 +183,7 @@ def logged_call(path, name, args, columns=None, manifest=None, timestamps=None):
         "candidate_family_id",
         "hypothesis",
         "holdout_id",
+        "holdout_range",
         "dataset",
         "preprocessing",
         "fitted_state_sha256",
@@ -190,6 +203,21 @@ def logged_call(path, name, args, columns=None, manifest=None, timestamps=None):
                 raise ValueError("non-empty manifest identifiers and hypothesis required")
     if "dataset" in meta and not isinstance(meta["dataset"], dict):
         raise ValueError("dataset metadata must be an object")
+    if "holdout_range" in meta:
+        span = meta["holdout_range"]
+        src = meta.get("dataset", {}).get("source_id")
+        if (
+            not meta.get("holdout_id")
+            or not isinstance(src, str)
+            or not src.strip()
+            or not isinstance(span, list)
+            or len(span) != 2
+            or any(type(k) is not int for k in span)
+            or span[0] >= span[1]
+        ):
+            raise ValueError(
+                "need holdout_id, dataset.source_id and [start, stop) integer clocks"
+            )
     inputs = {
         "prices",
         "x",

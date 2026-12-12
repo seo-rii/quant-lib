@@ -3,7 +3,10 @@
 import csv
 import inspect
 import math
-from datetime import datetime
+import re
+from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation
+from itertools import islice
 
 from . import (
     alpha,
@@ -38,7 +41,49 @@ from .allocation import allocation_report, compare_allocations, estimate_covaria
 from .backtest import backtest, replay, trade_cost
 
 
-def read_dataset(path, time_format=None, metadata=None):
+def _timestamp(raw, fmt):
+    """Return a clock family and a lossless comparison key, never a float."""
+    text = raw.strip()
+    if not text:
+        raise ValueError("empty timestamp")
+    fraction = Decimal(0)
+    if fmt:
+        dt = datetime.strptime(text, fmt)
+        fraction = Decimal(dt.microsecond) / 1000000
+    else:
+        try:
+            value = Decimal(text)
+        except InvalidOperation:
+            pass
+        else:
+            if not value.is_finite() or "_" in text:
+                raise ValueError("invalid timestamp")
+            return "numeric", int(text) if re.fullmatch(r"[+-]?[0-9]+", text) else value
+        if not re.match(r"^\d{4}-\d{2}-\d{2}", text):
+            return "lexical", text
+        match = re.fullmatch(
+            r"(\d{4}-\d\d-\d\d(?:[T ]\d\d:\d\d(?::\d\d)?)?)(?:[.,](\d+))?(Z|[+-]\d\d:?\d\d)?",
+            text,
+        )
+        if not match:
+            raise ValueError("invalid ISO timestamp")
+        clock, dec, zone = match.groups()
+        if (dec and clock.count(":") != 2) or (zone and ":" not in clock):
+            raise ValueError("need full seconds for fractions and time for offsets")
+        if zone and zone != "Z":
+            zone = zone.replace(":", "")
+            if int(zone[-2:]) >= 60 or int(zone[1:3]) >= 24:
+                raise ValueError("invalid UTC offset")
+            zone = zone[:3] + ":" + zone[3:]
+        dt = datetime.fromisoformat(clock + ("+00:00" if zone == "Z" else zone or ""))
+        fraction = Decimal("0." + (dec or "0"))
+    key = dt.replace(microsecond=0)
+    if dt.tzinfo is not None:
+        return "utc", (key.astimezone(timezone.utc), fraction)
+    return "naive", (key, fraction)
+
+
+def read_dataset(path, time_format=None, metadata=None, *, sequence_column=None, max_rows=None):
     """Load explicitly selected, UTF-8 CSV with numeric columns. Optional first time column."""
     with open(path, "r", encoding="utf-8-sig", newline="") as file:
         reader = csv.reader(file, strict=True)
@@ -52,33 +97,36 @@ def read_dataset(path, time_format=None, metadata=None):
         offset = int(header[0].lower() in ("time", "timestamp", "date", "gmt time", "datetime"))
         if time_format and not offset:
             raise ValueError("time format needs a timestamp as the first column")
-        cols = {k: [] for k in header[offset:]}
+        if max_rows is not None and (type(max_rows) is not int or not 1 <= max_rows <= 50000):
+            raise ValueError("max_rows must be in 1..50000")
+        if sequence_column is not None and (not offset or sequence_column not in header[1:]):
+            raise ValueError("need timestamp and distinct sequence column")
+        cols = {k: [] for k in header[offset:] if k != sequence_column}
         if not 1 <= len(cols) <= 32:
             raise ValueError("need 1..32 numeric columns")
-        timestamps = []
-        previous = None
-        for i, row in enumerate(reader, 2):
+        timestamps, sequences = [], []
+        previous = clock_kind = None
+        for i, row in enumerate(islice(reader, max_rows), 2):
             if len(row) != len(header) or i > 50001 or (i - 1) * len(cols) > 200000:
                 raise ValueError("bad CSV width or too much data at line %d" % i)
             if offset:
-                stamp = row[0]
-                if time_format:
-                    stamp = datetime.strptime(stamp, time_format)
-                else:
-                    try:
-                        stamp = float(stamp)
-                    except ValueError:
-                        if not stamp.strip():
-                            raise ValueError("empty timestamp") from None
-                if isinstance(stamp, float) and not math.isfinite(stamp):
-                    raise ValueError("invalid timestamp")
-                if previous is not None and (
-                    type(previous) is not type(stamp) or stamp <= previous
-                ):
-                    raise ValueError("timestamps must strictly increase")
-                previous = stamp
+                kind, stamp = _timestamp(row[0], time_format)
+                seq = 0
+                if sequence_column is not None:
+                    token = row[header.index(sequence_column)]
+                    if not re.fullmatch(r"[0-9]+", token):
+                        raise ValueError("nonnegative integer sequence required")
+                    seq = int(token)
+                    sequences.append(seq)
+                if previous is not None and (kind != clock_kind or (stamp, seq) <= previous):
+                    raise ValueError(
+                        "timestamps must strictly increase on a consistent clock, with sequence for ties"
+                    )
+                previous, clock_kind = (stamp, seq), kind
                 timestamps.append(row[0])
-            for k, value in zip(cols, row[offset:]):
+            for k, value in zip(header[offset:], row[offset:]):
+                if k == sequence_column:
+                    continue
                 try:
                     number = float(value)
                     if not math.isfinite(number):
@@ -96,6 +144,8 @@ def read_dataset(path, time_format=None, metadata=None):
         "time_column": header[0] if offset else None,
         "time_format": time_format,
         "metadata": dict(metadata or {}),
+        "clock_kind": clock_kind,
+        "sequences": sequences if sequence_column is not None else None,
     }
 
 
