@@ -7,6 +7,7 @@ from datetime import datetime
 
 from . import (
     alpha,
+    audit,
     autoreg,
     derivatives,
     execution,
@@ -15,6 +16,8 @@ from . import (
     making,
     metrics,
     multiple,
+    nulls,
+    overfit,
     portfolio,
     pricing,
     probability,
@@ -700,6 +703,60 @@ _tool(
     trial_sharpes=_array(NUM, 4096),
     effective_trials=INT,
 )(multiple.deflated_sharpe)
+
+
+AUDIT_FIELDS = dict(SEARCH, objective=_enum("utility", "total_return"), seed=INT, samples=INT)
+
+
+@_tool(
+    "null_search",
+    "Repeat the complete candidate search on seeded random-sign price paths.",
+    **AUDIT_FIELDS,
+)
+def null_search(
+    prices, candidates=None, objective="utility", samples=39, seed=42, options=None
+):
+    return nulls.null_search(
+        prices, _choices(candidates), objective, samples, seed, **_opts(options)
+    )
+
+
+_tool(
+    "pbo",
+    "Estimate selection instability on contiguous complementary blocks. Rows of net returns by candidate.",
+    changes=MARKET,
+    objective=AUDIT_FIELDS["objective"],
+)(overfit.pbo)
+
+
+@_tool(
+    "audit",
+    "Check the entire search on a prefix. Freeze the winner before evaluating the holdout with stressed costs.",
+    train=INT,
+    **AUDIT_FIELDS,
+)
+def run_audit(
+    prices,
+    train,
+    candidates=None,
+    gap=0,
+    blocks=4,
+    objective="utility",
+    samples=39,
+    seed=42,
+    options=None,
+):
+    return audit.audit(
+        prices,
+        train,
+        _choices(candidates),
+        gap,
+        blocks,
+        objective,
+        samples,
+        seed,
+        **_opts(options),
+    )
 
 
 def descriptors():

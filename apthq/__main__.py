@@ -22,6 +22,9 @@ def main(argv=None):
     run.add_argument(
         "arguments", nargs="?", default="{}", help="JSON object, - for stdin, or @file.json"
     )
+    run.add_argument("--history", help="explicit .jsonl experiment log")
+    log = sub.add_parser("history", help="verify and summarize a local experiment log")
+    log.add_argument("path")
     server = sub.add_parser("mcp", help="start sequential stdio server")
     for item in (run, server):
         item.add_argument(
@@ -38,6 +41,10 @@ def main(argv=None):
             from .bundle import bundle
 
             out = bundle(args.entry, args.output)
+        elif args.command == "history":
+            from .history import history
+
+            out = history(args.path)
         elif args.command == "list":
             entries = {d["name"]: d for d in descriptors()}
             if args.name is None:
@@ -79,7 +86,12 @@ def main(argv=None):
                 raw = sys.stdin.read()
             elif raw.startswith("@"):
                 raw = Path(raw[1:]).read_text(encoding="utf-8")
-            out = call(args.name, json.loads(raw), columns)
+            if args.history is not None:
+                from .history import logged_call
+
+                out = logged_call(args.history, args.name, json.loads(raw), columns)
+            else:
+                out = call(args.name, json.loads(raw), columns)
         print(json.dumps(out, allow_nan=False, ensure_ascii=False, indent=2))
     except (
         ValueError,

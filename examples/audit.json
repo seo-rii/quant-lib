@@ -1,0 +1,15 @@
+{
+  "prices": "@close",
+  "train": 120,
+  "gap": 2,
+  "blocks": 6,
+  "samples": 39,
+  "seed": 42,
+  "objective": "utility",
+  "candidates": [
+    {"name":"momentum","window":8},
+    {"name":"trend","fast":5,"slow":20},
+    {"name":"breakout","window":16}
+  ],
+  "options": {"lag":1,"fee_bps":2,"slippage_bps":1}
+}
