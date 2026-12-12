@@ -1,8 +1,71 @@
-"""Weight-based replay on synchronous close prices, separate from the official judge."""
+"""Weight-based replay on synchronous close prices, separate from the official judge.
+
+Pre-event study of local Quant chapter 6 and the public market impact discussion
+https://arxiv.org/abs/1412.2152 motivates a configurable square-root stress scenario.
+"""
 
 import math
 
 from .metrics import _numbers, performance
+
+
+def _cost_vector(value, width):
+    values = value if isinstance(value, (list, tuple)) else [value] * width
+    if len(values) != width:
+        raise ValueError("need one cost parameter per asset or a scalar")
+    return _numbers(values)
+
+
+def _cost_params(
+    width, fee_bps, buy_fee_bps, sell_fee_bps, slippage_bps, impact_bps_at_adv, adv
+):
+    buy = fee_bps if buy_fee_bps is None else buy_fee_bps
+    sell = fee_bps if sell_fee_bps is None else sell_fee_bps
+    if min(_numbers([fee_bps, buy, sell, slippage_bps])) < 0:
+        raise ValueError("negative trading costs")
+    rates = _cost_vector(impact_bps_at_adv, width)
+    liquidity = _cost_vector(adv, width)
+    if min(rates) < 0 or min(liquidity) <= 0:
+        raise ValueError("need nonnegative impact and positive ADV")
+    return buy / 10000, sell / 10000, rates, liquidity
+
+
+def _fill_cost(orders, equity, params):
+    buy, sell, rates, liquidity = params
+    fee = impact = 0.0
+    for i, order in enumerate(orders):
+        amount = abs(order)
+        fee += amount * (buy if order > 0 else sell)
+        if rates[i] and amount:
+            impact += amount * (rates[i] / 10000) * math.sqrt(amount * equity / liquidity[i])
+    return fee, impact
+
+
+def trade_cost(
+    notional,
+    fee_bps=0.0,
+    buy_fee_bps=None,
+    sell_fee_bps=None,
+    slippage_bps=0.0,
+    impact_bps_at_adv=0.0,
+    adv=1.0,
+):
+    """One signed order. Supply ADV and order value in matching currency units."""
+    params = _cost_params(
+        1, fee_bps, buy_fee_bps, sell_fee_bps, slippage_bps, impact_bps_at_adv, adv
+    )
+    fee, impact = _fill_cost(_numbers([notional]), 1.0, params)
+    slip = abs(notional) * (slippage_bps / 10000)
+    cost = fee + impact + slip
+    _numbers([cost, -notional - cost, abs(notional) / params[3][0]])
+    return {
+        "fee_cost": fee,
+        "impact_cost": impact,
+        "slippage_cost": slip,
+        "trading_cost": cost,
+        "cash_change": -notional - cost,
+        "adv_fraction": abs(notional) / params[3][0],
+    }
 
 
 def replay(
@@ -18,11 +81,15 @@ def replay(
     liquidate=True,
     periods=1,
     band=0.0,
+    buy_fee_bps=None,
+    sell_fee_bps=None,
+    impact_bps_at_adv=0.0,
+    adv=1.0,
 ):
     """Time-major matrices. Target[t-lag] trades at price[t] before t -> t+1.
 
     All trade notionals are fractions of equity just before execution.
-    Turnover includes drift and any terminal close. Bankrupt paths stay at zero.
+    ADV is measured in initial capital units. Turnover includes drift and any terminal close. Bankrupt paths stay at zero.
     """
     if type(lag) is not int or lag < 0:
         raise ValueError("lag must be a nonnegative integer")
@@ -43,11 +110,13 @@ def replay(
         for row in path
     ):
         raise ValueError("invalid weight dimension, short or gross exposure")
-    cost = (fee_bps + slippage_bps) / 10000
+    params = _cost_params(
+        size, fee_bps, buy_fee_bps, sell_fee_bps, slippage_bps, impact_bps_at_adv, adv
+    )
     zero = [0.0] * size
     before = zero
     equity, changes, turnover, exposures = [1.0], [], [], []
-    paid = financing = 0.0
+    fees = slip = impact = financing = 0.0
     bankrupt = None
     for t in range(n - 1):
         if bankrupt is not None:
@@ -60,15 +129,27 @@ def replay(
         trade = math.fsum(abs(x - y) for x, y in zip(goal, before))
         if trade <= band and sum(map(abs, before)) <= gross_limit:
             goal, trade = before, 0.0
+        commission, moving = _fill_cost(
+            (x - y for x, y in zip(goal, before)), equity[-1], params
+        )
         carry = borrow_bps / 10000 * math.fsum(max(-x, 0) for x in goal)
         after = [x * (q / p) for x, p, q in zip(goal, market[t], market[t + 1])]
         pnl = math.fsum(y - x for x, y in zip(goal, after))
         if liquidate and t == n - 2:
             trade += math.fsum(map(abs, after))
-        change = max(-1.0, pnl - cost * trade - carry)
+            close_fee, close_impact = _fill_cost((-x for x in after), equity[-1], params)
+            commission += close_fee
+            moving += close_impact
+        spread = trade * (slippage_bps / 10000)
+        expense = commission + moving + spread
+        if not math.isfinite(expense + carry):
+            raise ValueError("non-finite costs")
+        change = max(-1.0, pnl - expense - carry)
         if not math.isfinite(pnl) or not math.isfinite(trade):
             raise ValueError("non-finite path")
-        paid += equity[-1] * trade * cost
+        fees += equity[-1] * commission
+        impact += equity[-1] * moving
+        slip += equity[-1] * spread
         financing += equity[-1] * carry
         changes.append(change)
         equity.append(equity[-1] * (1 + change))
@@ -82,7 +163,10 @@ def replay(
     stats.update(
         turnover=math.fsum(turnover),
         trade_bars=sum(x > 1e-12 for x in turnover),
-        trading_cost=paid,
+        trading_cost=fees + slip + impact,
+        fee_cost=fees,
+        slippage_cost=slip,
+        impact_cost=impact,
         borrow_cost=financing,
         bankrupt_at=bankrupt,
     )

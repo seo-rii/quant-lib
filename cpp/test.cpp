@@ -376,6 +376,55 @@ static void factors() {
     }
 }
 
+static void costs() {
+    const CostModel model{10, 20, 5, 20};
+    const auto buy = trade_cost(10000, model, 40000);
+    close_to(buy.fee, 10);
+    close_to(buy.slippage, 5);
+    close_to(buy.impact, 10);
+    close_to(buy.total(), 25);
+    close_to(buy.cash_change(), -10025);
+    const auto sell = trade_cost(-10000, model, 40000);
+    close_to(sell.total(), 35);
+    close_to(sell.cash_change(), 9965);
+    close_to(trade_cost(40000, model, 40000).impact, 80);
+    close_to(trade_cost(0, model, 40000).total(), 0);
+    close_to(trade_cost(100, {0, 10, 5, 0}).cash_change(), -100.05L);
+    rejects([&] { trade_cost(42, model); });
+    rejects([&] { trade_cost(42, model, 0); });
+    rejects([] { trade_cost(42, {0,-1,0,0}); });
+    rejects([] { trade_cost(42, {0,0,0,-1}, 100); });
+    rejects([] { trade_cost(std::numeric_limits<Real>::infinity(), {}); });
+    rejects([] { trade_cost(0, {0,0,std::numeric_limits<Real>::quiet_NaN(),0}); });
+
+    assert(cash_order(100, 100, 10025, 0, model, 40000, 10) == 100);
+    assert(cash_order(100, 100, 10020, 0, model, 40000, 10) == 90);
+    assert(cash_order(-100, 100, 0, 37, model, 40000, 10) == -30);
+    assert(cash_order(-10, 100, 1000, 0, {}) == 0);
+    assert(cash_order(0, 100, 1000, 10, {}) == 0);
+    const Units max = std::numeric_limits<Units>::max();
+    assert(cash_order(max, 2, 20, 1, {}) == 10);
+    assert(cash_order(-max, 2, 20, max, {}) == -max);
+    rejects([] { cash_order(-1, 100, 1, -1, {}); });
+    rejects([] { cash_order(0, 100, 1, 1, {}, std::nullopt, 0); });
+    rejects([] { cash_order(std::numeric_limits<Units>::min(), 1, 1, 1, {}); });
+    rejects([&] { cash_order(0, 100, 1, 1, model); });
+
+    // Compare the binary search to exhaustive whole-lot funding checks,
+    // including a high-impact stress where sale costs can exceed proceeds.
+    for (Real impact : {0.0L, 80.0L, 20000.0L})
+        for (int lot : {1, 2, 7})
+            for (int sign : {-1, 1})
+                for (int cash = 0; cash < 400; cash += 7) {
+                    const CostModel test{5, 10, 2, impact};
+                    Units expected = 0;
+                    for (int q = lot; q <= (sign < 0 ? 21 : 33); q += lot)
+                        if (trade_cost(10 * q * sign, test, 300).cash_change() >= -cash)
+                            expected = q * sign;
+                    assert(cash_order(33 * sign, 10, cash, 21, test, 300, lot) == expected);
+                }
+}
+
 static void metrics() {
     Performance p(100);
     assert(!p.sharpe());
@@ -401,6 +450,7 @@ int main() {
     games();
     forecasts();
     factors();
+    costs();
     metrics();
     std::cout << "apthq C++ tests passed\n";
 }

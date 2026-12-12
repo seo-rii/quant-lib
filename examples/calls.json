@@ -49,5 +49,7 @@
   "deflated_sharpe": {"changes":[0.01,-0.02,0.04,-0.01,0.02,0.01],"trial_sharpes":[-0.2,0.1,0.38995913442395636]},
   "pbo": {"changes":[[0.01,-0.02],[0.015,0.01],[-0.03,0.05],[0.01,0.01],[0,0.01],[-0.01,-0.02],[0.015,-0.01],[0.01,0]],"blocks":4},
   "audit": {"prices":"@close","train":120,"samples":3,"options":{"fee_bps":2}},
-  "null_search": {"prices":"@peer","samples":4,"seed":7}
+  "null_search": {"prices":"@peer","samples":4,"seed":7},
+  "trade_cost": {"notional":-2500,"adv":10000,"impact_bps_at_adv":20,"buy_fee_bps":1,"sell_fee_bps":3,"slippage_bps":1},
+  "order_ledger": {"initial_cash":1000,"fee_bps":10,"holdings":{"B":3},"events":[{"type":"submit","order_id":"a","symbol":"A","side":"buy","quantity":5,"limit":100},{"type":"cancel","order_id":"a"},{"type":"fill","order_id":"a","fill_id":"f1","quantity":2,"price":99},{"type":"fill","order_id":"a","fill_id":"f1","quantity":2,"price":99},{"type":"cancel_ack","order_id":"a"}]}
 }

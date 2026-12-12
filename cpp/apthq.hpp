@@ -414,6 +414,68 @@ struct Fill {
     Real cash_change() const { return (quantity < 0 ? notional : -notional) - fee; }
 };
 
+// Local preparation source: kaist/lect/docs/quant/06_backtesting_and_diagnostics.md
+// (asymmetric costs and nonlinear impact). Online caveat on square-root fits:
+// Zarinelli et al., https://arxiv.org/abs/1412.2152. Scenario assumptions only.
+struct CostModel {
+    Real buy_fee_bps = 0, sell_fee_bps = 0, slippage_bps = 0, impact_bps_at_adv = 0;
+};
+
+struct TradeCost {
+    Real signed_notional;  // positive buy, negative sell
+    Real fee, slippage, impact;
+    Real total() const { return detail::finite(fee + slippage + impact); }
+    Real cash_change() const { return detail::finite(-signed_notional - total()); }
+};
+
+namespace detail {
+inline void validate_cost(CostModel model, std::optional<Real> adv) {
+    for (Real rate : {model.buy_fee_bps, model.sell_fee_bps,
+                      model.slippage_bps, model.impact_bps_at_adv})
+        require(finite(rate) >= 0, "negative trading cost");
+    if (adv) positive(*adv);
+    require(!model.impact_bps_at_adv || adv.has_value(), "impact requires ADV");
+}
+}  // namespace detail
+
+// ADV is mean daily traded VALUE in the same currency as signed notional.
+inline TradeCost trade_cost(Real signed_notional, CostModel model,
+                            std::optional<Real> adv = std::nullopt) {
+    detail::validate_cost(model, adv);
+    const Real value = std::abs(detail::finite(signed_notional));
+    const Real fee_bps = signed_notional > 0 ? model.buy_fee_bps : model.sell_fee_bps;
+    const Real impact_bps = model.impact_bps_at_adv == 0 ? 0 :
+        model.impact_bps_at_adv * std::sqrt(value / *adv);
+    TradeCost result{signed_notional, value * (fee_bps / 10000),
+                     value * (model.slippage_bps / 10000), value * (impact_bps / 10000)};
+    result.cash_change();  // check arithmetic before handing the estimate to the caller
+    return result;
+}
+
+// Largest whole-lot quantity toward the requested order for a cash account.
+// Pass unreserved cash and stock after accounting for outstanding orders.
+// With nonnegative rates the funding shortfall is convex in absolute size
+// and starts nonpositive, so feasible sizes form a prefix even on sells.
+inline Units cash_order(Units request, Real price, Real free_cash, Units free_stock,
+                        CostModel model, std::optional<Real> adv = std::nullopt,
+                        Units lot = 1) {
+    detail::validate_cost(model, adv);
+    detail::positive(price);
+    detail::require(detail::finite(free_cash) >= 0 && free_stock >= 0 &&
+                    request != std::numeric_limits<Units>::min() && lot > 0,
+                    "invalid cash order");
+    const Units sign = request < 0 ? -1 : 1;
+    const Units limit = request < 0 ? std::min(-request, free_stock) : request;
+    Units low = 0, high = limit / lot;
+    while (low < high) {
+        const Units mid = high - (high - low) / 2;
+        const auto costs = trade_cost(Real(sign * mid * lot) * price, model, adv);
+        if (costs.cash_change() >= -free_cash) low = mid;
+        else high = mid - 1;
+    }
+    return sign * low * lot;
+}
+
 // Pre-event concept reference, read from the local course checkout:
 // kaist/lect/docs/quant/15_order_book_and_market_making.md §§3,6.
 // Worst-case inventory assumes all active orders of either side can fill.

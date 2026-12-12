@@ -189,3 +189,29 @@ int main() {
 - `rank_weights(scores, gross=1)` centers the ranks and scales the sum of absolute weights to gross. It returns zero net exposure and equal weights for ties. A flat cross-section stays in cash. Check that short selling is allowed and account for costs separately.
 - `pearson_ic(scores, forward_returns)` computes linear correlation. `rank_ic` computes Spearman correlation by applying Pearson to both rank vectors. This handles ties in scores and returns. Both return an empty optional for fewer than two assets or a constant vector. Track the number of undefined dates separately when averaging. Mismatched lengths and nonfinite observations throw. Apply a shared mask for missing data.
 - Ranking uses O(n log n) time with auxiliary memory for the sort and O(n) space overall. Pearson uses O(n) time and O(1) additional space. Compute each date's IC separately. Overlapping forward intervals can make successive IC values dependent.
+
+## One-way costs and cash-account order sizing
+
+Use `CostModel{buy_fee_bps, sell_fee_bps, slippage_bps, impact_bps_at_adv}`. All four parameters are nonnegative basis points (1 bp = 0.0001). Keep the order's notional, cash and average daily traded value (ADV) in the same currency or tick × unit scale. Use only prior data when estimating ADV. A nonzero impact coefficient requires positive ADV.
+
+```cpp
+#include "apthq.hpp"
+#include <cassert>
+
+int main() {
+    using namespace apthq;
+    const CostModel model{10, 20, 5, 20};
+    const Real adv = 40000;
+    const auto buy = trade_cost(10000, model, adv);
+    const auto sell = trade_cost(-10000, model, adv);
+    assert(std::abs(buy.cash_change() + 10025) < 1e-9L);
+    assert(std::abs(sell.cash_change() - 9965) < 1e-9L);
+    assert(cash_order(100, 100, 10020, 0, model, adv, 10) == 90);
+    assert(cash_order(-100, 100, 0, 37, model, adv, 10) == -30);
+}
+```
+
+- `trade_cost(signed_notional, model, adv)` takes a positive buy or negative sell. For absolute notional N, the assumed impact rate is impact_bps_at_adv × √(N / ADV) in bp. Multiply each rate by N / 10000 to obtain `fee`, `slippage` and `impact`. The positive cost `total()` reduces cash on both sides, so `cash_change()` is −signed_notional − total. Here 25% of ADV gives 10 bp of impact, with costs of 25 for a buy and 35 for a sale.
+- `cash_order(request, price, free_cash, free_stock, model, adv, lot=1)` returns a signed quantity. Pass balances after reserving other open orders and a positive assumed execution price. With no impact, omit ADV or use `std::nullopt`. A binary search returns the largest feasible lot multiple within the request, with no borrowing or shorting. It takes O(log(1 + |request| / lot)) time and O(1) memory. The example's buy budget misses the full 100 units by five, and the sale has only 37 units available. Apply other position limits separately and reserve the selected order yourself.
+- This pre-trade scenario assumes a single execution. Avoid double counting if fees or price concessions already appear in the fills. Reconcile actual fills, fee rounding, minimum commissions and taxes using the problem's rules. Floating-point sizing can require a buffer at currency boundaries.
+- We consulted the local course chapter `kaist/lect/docs/quant/06_backtesting_and_diagnostics.md` for asymmetric fees and size-dependent impact. [Zarinelli et al.](https://arxiv.org/abs/1412.2152) found a limited range of fit for square-root impact. Stress different coefficients and participation rates before relying on this approximation.

@@ -13,6 +13,7 @@ from . import (
     execution,
     factors,
     indicators,
+    ledger,
     making,
     metrics,
     multiple,
@@ -27,7 +28,7 @@ from . import (
     technical,
     volatility,
 )
-from .backtest import backtest, replay
+from .backtest import backtest, replay, trade_cost
 
 
 def read_csv(path, time_format=None):
@@ -118,6 +119,10 @@ OPTIONS = _obj(
     {
         "lag": INT,
         "fee_bps": NUM,
+        "buy_fee_bps": NUM,
+        "sell_fee_bps": NUM,
+        "impact_bps_at_adv": {"anyOf": [NUM, _array(NUM, 32)]},
+        "adv": {"anyOf": [NUM, _array(NUM, 32)]},
         "slippage_bps": NUM,
         "borrow_bps": NUM,
         "periods": NUM,
@@ -759,6 +764,36 @@ def run_audit(
     )
 
 
+_tool(
+    "trade_cost",
+    "One signed order with per-side fees, slippage and square-root impact. Use matching units for notional and ADV.",
+)(trade_cost)
+
+
+LEDGER_EVENT = _obj(
+    {
+        "type": _enum("submit", "fill", "cancel", "cancel_ack", "cancel_reject", "reject"),
+        "order_id": TEXT,
+        "symbol": TEXT,
+        "side": _enum("buy", "sell"),
+        "quantity": INT,
+        "limit": NUM,
+        "fill_id": TEXT,
+        "price": NUM,
+        "cancel_id": TEXT,
+    },
+    ["type", "order_id"],
+)
+
+
+_tool(
+    "order_ledger",
+    "Multi-asset long-only account with reservations, partial fills and asynchronous cancellation.",
+    events=_array(LEDGER_EVENT, 1024),
+    holdings=_obj({}, extra=INT),
+)(ledger.order_ledger)
+
+
 def descriptors():
     return [
         {
@@ -780,7 +815,12 @@ def _validate(value, schema, path):
     # Exactly the small JSON Schema subset used above. CSV references have
     # already been resolved by the caller and must now validate as arrays.
     if "anyOf" in schema:
-        schema = schema["anyOf"][0]
+        choices = schema["anyOf"]
+        schema = (
+            choices[1]
+            if choices[1]["type"] == "array" and isinstance(value, list)
+            else choices[0]
+        )
     kind = schema["type"]
     if kind == "object" and isinstance(value, dict):
         for key in schema["required"]:

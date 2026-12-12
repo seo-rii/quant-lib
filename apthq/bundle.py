@@ -15,6 +15,7 @@ MODULES = (
     "pricing",
     "backtest",
     "research",
+    "ledger",
     "nulls",
     "overfit",
     "audit",

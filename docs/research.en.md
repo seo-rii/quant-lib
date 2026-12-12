@@ -31,10 +31,10 @@ Weights use signed notional divided by **pre-trade** equity. Positive means long
 
 1. At close t use target t−lag, or zero until available. Default `lag=1` waits one close. A zero lag assumes the observed price is executable immediately. The final observation only marks holdings.
 2. Let v be the incoming drifted weights and w the target. Turnover u is Σ|w−v|. A flip from +1 to −1 trades two units. With `band` ≥ u and v inside the gross limit, retain v without trading. Targets violating `gross_limit` or `long_only` raise an error. The single-asset named-strategy tools clip negative targets to zero when long-only is selected.
-3. For price relatives Rᵢ compute next marked exposures hᵢ = wᵢRᵢ. If `liquidate=True`, add Σ|h| to u on the final interval. Return is Σ(h−w) minus u × (fee_bps + slippage_bps)/10,000 minus Σmax(−w,0) × borrow_bps/10,000. Borrow is **per interval**. Each cost defaults to zero.
+3. For price relatives Rᵢ compute next marked exposures hᵢ = wᵢRᵢ. If `liquidate=True`, add Σ|h| to u on the final interval. Under symmetric linear costs, return is Σ(h−w) minus u × (fee_bps + slippage_bps)/10,000 minus Σmax(−w,0) × borrow_bps/10,000. Borrow is **per interval**. Each cost defaults to zero.
 4. Multiply equity by one plus return. Divide h by that factor to obtain next period's v. Losses reaching 100% stop trading, set equity to zero and record `bankrupt_at`. `trading_cost` and `borrow_cost` accumulate amounts in units of initial equity. `trade_bars` counts intervals with turnover above 1e−12, including the exit.
 
-A position of 1 entered at 10, exited at 11, with 100 bps one-way cost earns 10% gross, pays 1% on entry and 1.1% on exit, finishing at 1.079. The proxy permits fractional positions and assumes constant linear costs, no deposit interest, unlimited liquidity and no intrabar margin calls. Use [depth replay](calculators.en.md) for integer fills. Replace assumptions with the official simulator.
+A position of 1 entered at 10, exited at 11, with 100 bps one-way cost earns 10% gross, pays 1% on entry and 1.1% on exit, finishing at 1.079. [Side-specific fees and market impact](costs.en.md) enable order-level charges. The default proxy permits fractional positions and assumes constant linear costs, no deposit interest, unlimited liquidity and no intrabar margin calls. Use [depth replay](calculators.en.md) for integer fills. Replace assumptions with the official simulator.
 
 ## Choose and evaluate
 

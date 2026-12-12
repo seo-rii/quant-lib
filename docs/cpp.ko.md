@@ -189,3 +189,29 @@ int main() {
 - `rank_weights(scores, gross=1)`는 순위에서 평균을 빼고 가중치 절댓값 합이 gross가 되도록 조정합니다. 순노출은 0이며 동점이면 가중치도 같습니다. 전 종목이 동점이면 현금을 유지합니다. 공매도 허용 여부를 확인하고 비용을 별도로 반영하세요.
 - `pearson_ic(scores, forward_returns)`는 선형 상관계수입니다. `rank_ic`는 두 순위 벡터의 피어슨 상관계수로 스피어만 상관계수를 구해 점수와 수익률 양쪽의 동점을 처리합니다. 종목이 두 개 미만이거나 한 벡터가 상수이면 둘 다 빈 optional을 반환합니다. 평균을 낼 때 계산 불가 날짜 수를 따로 집계하세요. 벡터 길이가 다르거나 유한하지 않은 값이 있으면 예외가 발생합니다. 결측값을 제거할 때 두 벡터에 같은 마스크를 적용하세요.
 - 정렬용 보조 메모리가 있으면 순위 계산에 시간 O(n log n), 공간 O(n)이 듭니다. 피어슨 상관계수에는 시간 O(n), 추가 공간 O(1)이 듭니다. 날짜별로 IC를 따로 계산하세요. 미래 수익률 측정 구간이 겹치면 연속된 IC가 서로 종속될 수 있습니다.
+
+## 편도 거래비용과 현금 계좌 주문량
+
+`CostModel{buy_fee_bps, sell_fee_bps, slippage_bps, impact_bps_at_adv}`의 네 인자는 모두 0 이상이며 단위는 bp입니다(1bp = 0.0001). 주문 금액, 현금, 일평균 거래대금(ADV)을 같은 통화 또는 틱 × 수량 단위로 통일합니다. ADV는 의사결정 이전 자료만으로 추정하세요. 충격 계수가 0보다 크면 양의 ADV가 필요합니다.
+
+```cpp
+#include "apthq.hpp"
+#include <cassert>
+
+int main() {
+    using namespace apthq;
+    const CostModel model{10, 20, 5, 20};
+    const Real adv = 40000;
+    const auto buy = trade_cost(10000, model, adv);
+    const auto sell = trade_cost(-10000, model, adv);
+    assert(std::abs(buy.cash_change() + 10025) < 1e-9L);
+    assert(std::abs(sell.cash_change() - 9965) < 1e-9L);
+    assert(cash_order(100, 100, 10020, 0, model, adv, 10) == 90);
+    assert(cash_order(-100, 100, 0, 37, model, adv, 10) == -30);
+}
+```
+
+- `trade_cost(signed_notional, model, adv)`는 매수에 양수, 매도에 음수 금액을 받습니다. 절대 거래대금 N에 대해 충격률은 impact_bps_at_adv × √(N / ADV) bp입니다. 각 요율에 N / 10000을 곱해 수수료 `fee`, 슬리피지 `slippage`, 충격 비용 `impact`를 구합니다. 양방향 모두 비용 합계 `total()`만큼 현금이 줄어 `cash_change()`는 −signed_notional − total입니다. 예제는 ADV의 25%를 거래하여 충격률이 10bp이고 매수 비용은 25, 매도 비용은 35입니다.
+- `cash_order(request, price, free_cash, free_stock, model, adv, lot=1)`는 부호 있는 주문 수량을 반환합니다. 다른 미체결 주문에 묶인 금액과 수량을 뺀 잔고 및 양의 예상 체결 가격을 넣습니다. 충격이 없으면 ADV를 생략하거나 `std::nullopt`로 둡니다. 차입과 공매도 없이 요청량 안에서 주문 가능한 가장 큰 lot 배수를 이분 탐색합니다. 시간은 O(log(1 + |request| / lot)), 공간은 O(1)입니다. 예제에서 매수 예산은 100개를 사기에 5가 모자라고 매도 가능 수량은 37개입니다. 다른 보유 한도는 따로 적용하고 결정한 주문의 현금과 수량도 직접 예약하세요.
+- 주문 전 비용 추정은 한 번에 체결한다고 가정합니다. 실제 체결 가격이나 수수료에 반영된 비용을 중복 차감하지 마세요. 체결 후에는 문제별 수수료 반올림, 최저 수수료와 세금을 적용하세요. 부동소수점 연산 때문에 화폐 최소 단위 경계에서 여유분이 필요할 수 있습니다.
+- 로컬 강의 자료 `kaist/lect/docs/quant/06_backtesting_and_diagnostics.md`의 비대칭 수수료와 거래 규모별 충격을 참고했습니다. [Zarinelli 외 연구진](https://arxiv.org/abs/1412.2152)은 제곱근 모형이 잘 맞는 주문 규모에 한계가 있음을 보였습니다. 계수와 참여율을 바꿔 결과의 민감도를 확인하세요.
