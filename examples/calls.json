@@ -23,5 +23,16 @@
   "black_scholes": {"spot":100,"strike":100,"years":1,"rate":0.05,"vol":0.2},
   "implied_vol": {"price":10.45058357,"spot":100,"strike":100,"years":1,"rate":0.05},
   "position_size": {"equity":10000,"entry":100,"stop":96,"risk_fraction":0.01,"lot":2,"fee_bps":3},
-  "kelly": {"probability":0.55,"payoff":1.5,"fraction":0.25,"cap":0.1}
+  "kelly": {"probability":0.55,"payoff":1.5,"fraction":0.25,"cap":0.1},
+  "bayes": {"prior":[1,1],"observations":[[0.2,0.8]]},
+  "beta_predictive": {"successes":7,"failures":1,"draws":4},
+  "game_edge": {"values":[90,110],"prior":[1,1],"fill_probabilities":[0.9,0.1],"price":98},
+  "optimal_stopping": {"rewards":[[1,3],[2,4]],"transition":[[0.5,0.5],[1,0]]},
+  "bayesian_stopping": {"horizon":6},
+  "calibration": {"probabilities":[0.2,0.65,0.75],"outcomes":[0,1,0]},
+  "monte_carlo": {"spot":100,"strike":105,"years":1,"rate":0.03,"vol":0.2,"pairs":1000,"seed":42},
+  "put_call_parity": {"call":8,"put":8,"spot":100,"strike":100,"years":1,"rate":0},
+  "delta_hedge": {"prices":[100,103,98,105],"strike":100,"years":0.25,"rate":0.03,"vol":0.2,"fee_bps":2},
+  "bond_metrics": {"face":100,"coupon":0.04,"years":5,"ytm":0.05,"frequency":2},
+  "vasicek_discount": {"rate":0.03,"years":5,"kappa":0.3,"theta":0.05,"sigma":0.01}
 }

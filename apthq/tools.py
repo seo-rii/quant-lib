@@ -4,7 +4,19 @@ import csv
 import inspect
 import math
 
-from . import execution, indicators, making, metrics, portfolio, pricing, research, signals
+from . import (
+    derivatives,
+    execution,
+    indicators,
+    making,
+    metrics,
+    portfolio,
+    pricing,
+    probability,
+    research,
+    signals,
+    stopping,
+)
 from .backtest import backtest, replay
 
 
@@ -434,6 +446,82 @@ _tool(
     "Integer futures adjustment and residual cash exposure before and after hypothetical fill.",
     spot_units=INT,
 )(making.hedge_order)
+
+
+@_tool(
+    "bayes",
+    "Discrete posterior. One likelihood row per observation, one column per state.",
+    prior=_array(NUM, 32),
+    observations=_array(_array(NUM, 32), 2048),
+)
+def bayes(prior, observations):
+    return {"posterior": probability.bayes(prior, observations)}
+
+
+@_tool(
+    "beta_predictive",
+    "Beta posterior and predictive success count probabilities for up to 512 draws.",
+    successes=INT,
+    failures=INT,
+)
+def beta_predictive(successes, failures, draws=1, alpha=1.0, beta=1.0):
+    if draws > 512:
+        raise ValueError("use the library above 512 draws")
+    return probability.beta_predictive(successes, failures, draws, alpha, beta)
+
+
+_tool(
+    "game_edge",
+    "Exact and simulated one-unit edge with state-dependent fill probabilities.",
+    values=_array(NUM, 512),
+    prior=_array(NUM, 512),
+    fill_probabilities=_array(NUM, 512),
+    side=_enum("buy", "sell"),
+)(probability.game_edge)
+
+
+@_tool(
+    "optimal_stopping",
+    "Finite horizon stopping DP. Returns first decision per state.",
+    rewards=_array(_array(NUM, 32), 512),
+    transition=_array(_array(NUM, 32), 32),
+)
+def optimal_stopping(rewards, transition, cost=0.0, discount=1.0):
+    result = stopping.optimal_stopping(rewards, transition, cost, discount)
+    return {k: v[0] for k, v in result.items()}
+
+
+_tool(
+    "bayesian_stopping",
+    "Optional sequence of costly Bernoulli trials. Loss is signed.",
+    horizon=INT,
+)(stopping.bayesian_stopping)
+_tool(
+    "calibration",
+    "Binary forecast Brier, log loss and binned calibration errors.",
+    probabilities=VECTOR,
+    outcomes=_array(INT),
+)(stopping.calibration)
+_tool(
+    "monte_carlo",
+    "Antithetic European option value and sampling error.",
+    kind=_enum("call", "put"),
+)(derivatives.monte_carlo)
+_tool("put_call_parity", "Check European call minus put against discounted spot and strike.")(
+    derivatives.put_call_parity
+)
+_tool(
+    "delta_hedge",
+    "Delta hedge a short option along an evenly spaced spot path including expiry.",
+    prices=PRICE,
+    kind=_enum("call", "put"),
+)(derivatives.delta_hedge)
+_tool("bond_metrics", "Coupon bond price, duration, convexity. Rates are annual decimals.")(
+    derivatives.bond_metrics
+)
+_tool("vasicek_discount", "Vasicek zero-coupon discount factor with constant parameters.")(
+    derivatives.vasicek_discount
+)
 
 
 def descriptors():

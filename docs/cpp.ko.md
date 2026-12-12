@@ -105,3 +105,33 @@ int main() {
 3. `book_cancel(ticks, quantity, rho=0)`은 같은 가격과 방향에서 타인이 취소한 수량 중 ρ ∈ [0, 1]만큼을 앞에서 차감합니다. 매수 취소는 양수, 매도 취소는 음수입니다. ρ를 0과 1로 각각 시뮬레이션해 민감도를 비교하세요. 취소만으로 체결되지는 않습니다. 자신의 주문을 일부 줄인 사실이 확정되면 `cancel(size)`, 전체를 취소했으면 `cancel()`을 호출합니다. 가격을 변경하면 새로 줄을 섭니다.
 4. `trade(ticks, aggressor)`에는 해당 가격의 실제 거래량을 넣습니다. 매수 주도 거래는 양수, 매도 주도 거래는 음수입니다. 반대편의 거래만 대기열을 소진합니다. 취소 이벤트마다 ρ × 취소량 절댓값을 내림하여 현재 선행 잔량까지만 차감합니다. 지정가 주문에 음수 fee_bps를 주면 Ledger 잔고에 리베이트가 반영됩니다. 반환된 `Fill`은 한 번만 반영하세요. 같은 가격의 여러 주문에 동일한 거래량을 중복 사용하지 마세요. 호가 도달, 봉의 고저가, 호가 소멸만으로 거래 여부를 알 수 없습니다.
 5. 체결 수량이 있을 때 `markout(fill, future_mid)`은 단위당 수수료 차감 전 틱 손익을 방향에 맞춰 반환합니다. 체결 시점 중간가로 계산하면 스프레드 확보분이며 이후 시점에는 가격 변화도 반영합니다. 미래 중간가는 실제로 관측된 뒤에만 기록하세요. 이 진단값을 현금 손익과 수수료에 더하지 마세요.
+
+## 확률 게임
+
+로컬에서 열람한 강의 자료 `kaist/lect/docs/quant/14_probability_and_market_games.md`의 3절, 6절, 7절을 참고했습니다.
+
+```cpp
+#include "apthq.hpp"
+#include <cassert>
+
+int main() {
+    using namespace apthq;
+    CategoricalBayes state({3, 1});
+    Real evidence = std::exp(state.update({0.2L, 0.8L}));
+    assert(std::abs(evidence - 0.35L) < 1e-9L);
+    assert(std::abs(state.expected({0.2L, 0.9L}) - 0.6L) < 1e-9L);
+    BetaBernoulli coin;
+    coin.update(3, 1);
+    auto v = stopping_values({1,2,3,4,5,6}, {1,1,1,1,1,1}, 1);
+    assert(std::abs(v[1] - 4.25L) < 1e-9L);
+    MonteCarlo samples;
+    samples.push(1);
+    samples.push(3);
+    assert(*samples.standard_error() == 1);
+}
+```
+
+- `CategoricalBayes(prior_weights)`는 숨은 상태가 고정이라고 가정합니다. 음수가 없고 총합이 양수인 사전 가중치를 넣습니다. `update(likelihoods)`에 과거 관측을 조건으로 한 상태별 관측 확률을 [0, 1] 범위로 전달하면 **관측 확률의 자연로그**를 반환하고 사후분포를 로그 공간에서 갱신합니다. 불가능한 관측은 상태를 보존하며 예외를 발생시킵니다. `probabilities()`는 사후분포, `expected(values)`는 조건부 확률이나 보상의 사후 가중평균입니다. 예제의 첫 상태 사후확률은 3/7이며 다음 사건의 예측 확률은 0.6입니다. 갱신 시간은 O(상태 수)입니다.
+- `BetaBernoulli(alpha=1, beta=1)`은 양의 사전 모수를 받습니다. 공통 성공 확률이 주어지면 각 시행이 독립이라고 가정하고 `update(wins, losses)`로 횟수를 누적합니다. 성공 3회와 실패 1회 후 `mean()`이 예측한 다음 성공 확률은 4/6입니다. `variance()`는 잠재 성공 확률의 불확실성을 나타냅니다.
+- `stopping_values(rewards, weights, redraws, cost=0)`는 매번 같은 분포에서 독립적으로 뽑고 재시도마다 0 이상의 비용을 내며 마지막 결과는 반드시 받는다고 가정합니다. 재시도 기회가 k번이면 k가 0이거나 현재 보상이 `v[k-1] - cost` 이상일 때 멈춥니다. 공정한 주사위의 경우 무료 재시도 1회로 기댓값이 3.5에서 4.25로 오릅니다. 시간은 O(상태 수 × (재시도 수 + 1)), 공간은 O(상태 수 + 재시도 수)입니다.
+- 독립 표본 보상을 `MonteCarlo::push`로 넣으면 상수 메모리로 `count()`, `mean()`, `standard_error()`를 계산합니다. 표준오차는 두 번째 표본부터 표본 표준편차 / √n이며 그 전에는 빈 optional을 반환합니다. 빈 표본에서 평균을 조회하면 예외가 발생합니다. 시드를 기록하세요. 테스트는 고정 시드 시뮬레이션 결과를 전수 열거와 동적 계획법 값과 비교합니다.

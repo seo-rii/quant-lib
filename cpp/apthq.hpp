@@ -14,6 +14,7 @@
 #include <limits>
 #include <optional>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 namespace apthq {
@@ -449,6 +450,115 @@ public:
     Real cash() const { return cash_; }
     Real equity(Real mark) const {
         return detail::finite(cash_ + position_ * detail::positive(mark));
+    }
+};
+
+// Pre-event concept reference, read from the local course checkout:
+// kaist/lect/docs/quant/14_probability_and_market_games.md §§3,6,7.
+// Fixed categorical state. Keep log probabilities between observations so
+// that a very unlikely hypothesis can recover after contradictory evidence.
+class CategoricalBayes {
+    std::vector<Real> logp_;
+
+    static Real normalize(std::vector<Real>& scores) {
+        const Real largest = *std::max_element(scores.begin(), scores.end());
+        detail::require(std::isfinite(largest), "zero total weight or impossible evidence");
+        Real sum = 0;
+        for (Real x : scores) sum += std::exp(x - largest);
+        const Real shift = std::log(sum);
+        for (Real& x : scores) x = (x - largest) - shift;
+        return largest + shift;
+    }
+    static Real log_weight(Real x) {
+        detail::require(detail::finite(x) >= 0, "negative probability weight");
+        return x == 0 ? -std::numeric_limits<Real>::infinity() : std::log(x);
+    }
+
+public:
+    explicit CategoricalBayes(std::vector<Real> prior_weights)
+        : logp_(std::move(prior_weights)) {
+        detail::require(!logp_.empty(), "empty prior");
+        for (Real& x : logp_) x = log_weight(x);
+        normalize(logp_);
+    }
+    // P(observation | state, history). Return natural log of evidence.
+    Real update(const std::vector<Real>& likelihoods) {
+        detail::require(likelihoods.size() == logp_.size(), "likelihood dimension");
+        auto scores = logp_;
+        for (std::size_t i = 0; i < scores.size(); ++i) {
+            detail::require(likelihoods[i] <= 1, "probability exceeds one");
+            scores[i] += log_weight(likelihoods[i]);
+        }
+        const Real evidence = normalize(scores);
+        logp_.swap(scores);
+        return evidence;
+    }
+    std::vector<Real> probabilities() const {
+        auto p = logp_;
+        for (Real& x : p) x = std::exp(x);
+        return p;
+    }
+    // State-contingent rewards or conditional event probabilities.
+    Real expected(const std::vector<Real>& values) const {
+        detail::require(values.size() == logp_.size(), "reward dimension");
+        Real value = 0;
+        for (std::size_t i = 0; i < values.size(); ++i)
+            value += std::exp(logp_[i]) * detail::finite(values[i]);
+        return detail::finite(value);
+    }
+};
+
+class BetaBernoulli {
+    Real a_, b_;
+public:
+    BetaBernoulli(Real alpha = 1, Real beta = 1)
+        : a_(detail::positive(alpha)), b_(detail::positive(beta)) {
+        detail::finite(a_ + b_);
+    }
+    void update(Units wins, Units losses) {
+        detail::require(wins >= 0 && losses >= 0, "negative counts");
+        const Real a = a_ + wins, b = b_ + losses;
+        detail::finite(a + b);
+        a_ = a;
+        b_ = b;
+    }
+    Real mean() const { return a_ / (a_ + b_); }
+    Real variance() const { return mean() * (b_ / (a_ + b_)) / (a_ + b_ + 1); }
+};
+
+// IID offers, compulsory acceptance on the last draw, fixed redraw cost.
+// value[k] is the pre-draw expected reward with k redraws remaining.
+// After observing x with k > 0, stop iff x >= value[k - 1] - cost.
+inline std::vector<Real> stopping_values(const std::vector<Real>& rewards,
+                                         const std::vector<Real>& weights,
+                                         int redraws, Real cost = 0) {
+    detail::require(redraws >= 0 && detail::finite(cost) >= 0, "invalid redraw terms");
+    const CategoricalBayes law(weights);
+    const auto p = law.probabilities();
+    std::vector<Real> values{law.expected(rewards)};
+    for (int k = 0; k < redraws; ++k) {
+        const Real threshold = detail::finite(values.back() - cost);
+        Real value = 0;
+        for (std::size_t i = 0; i < p.size(); ++i)
+            value += p[i] * std::max(rewards[i], threshold);
+        values.push_back(detail::finite(value));
+    }
+    return values;
+}
+
+// Feed one independent payoff per trial. The caller controls RNG and seed.
+class MonteCarlo {
+    detail::Stats stats_;
+public:
+    void push(Real payoff) { stats_.add(detail::finite(payoff)); }
+    std::size_t count() const { return stats_.n; }
+    Real mean() const {
+        detail::require(count() > 0, "empty simulation");
+        return stats_.mean;
+    }
+    std::optional<Real> standard_error() const {
+        if (count() < 2) return std::nullopt;
+        return stats_.sd(true) / std::sqrt(static_cast<Real>(count()));
     }
 };
 

@@ -218,6 +218,66 @@ static void passive() {
                 }
 }
 
+static void games() {
+    CategoricalBayes regimes({3, 1});
+    close_to(regimes.expected({20, 40}), 25);
+    close_to(std::exp(regimes.update({0.2L, 0.8L})), 0.35L);
+    close_to(regimes.probabilities()[0], 3.0L / 7);
+    close_to(regimes.expected({0.2L, 0.9L}), 0.6L);
+    rejects([&] { regimes.update({0, 0}); });
+    rejects([&] { regimes.update({0.5L, 1.1L}); });
+    rejects([&] { regimes.expected({1}); });
+    close_to(regimes.probabilities()[0], 3.0L / 7);
+    regimes.update({0, 1});
+    close_to(regimes.expected({-3, 8}), 8);
+    rejects([] { CategoricalBayes b({}); });
+    rejects([] { CategoricalBayes b({-1, 3}); });
+    rejects([] { CategoricalBayes b({0, 0}); });
+    CategoricalBayes rare({1, 1});
+    for (int i = 0; i < 200; ++i) rare.update({1e-40L, 1});
+    for (int i = 0; i < 200; ++i) rare.update({1, 1e-40L});
+    close_to(rare.probabilities()[0], 0.5L, 1e-8L);
+
+    BetaBernoulli coin;
+    close_to(coin.mean(), 0.5L);
+    close_to(coin.variance(), 1.0L / 12);
+    coin.update(3, 1);
+    close_to(coin.mean(), 2.0L / 3);
+    close_to(coin.variance(), 2.0L / 63);
+    rejects([&] { coin.update(1, -1); });
+    rejects([] { BetaBernoulli b(0, 1); });
+
+    auto v = stopping_values({1,2,3,4,5,6}, {1,1,1,1,1,1}, 2);
+    assert(v.size() == 3);
+    close_to(v[0], 3.5L);
+    close_to(v[1], 4.25L);
+    close_to(v[2], 28.0L / 6);
+    close_to(stopping_values({-4,-2}, {1,3}, 1, 1)[1], -2.375L);
+    close_to(stopping_values({-1}, {1}, 10)[10], -1);
+    rejects([] { stopping_values({1}, {1}, -1); });
+    rejects([] { stopping_values({1}, {1,2}, 1); });
+
+    MonteCarlo mc;
+    rejects([&] { mc.mean(); });
+    mc.push(1);
+    assert(!mc.standard_error());
+    mc.push(3);
+    close_to(*mc.standard_error(), 1);
+    MonteCarlo exact;
+    for (int x = 1; x <= 6; ++x)
+        for (int y = 1; y <= 6; ++y)
+            exact.push(x < 4 ? y : x);
+    close_to(exact.mean(), v[1]);
+    std::mt19937 random(1406);
+    std::uniform_int_distribution<int> dice(1, 6);
+    MonteCarlo sim;
+    for (int i = 0; i < 30000; ++i) {
+        const int x = dice(random);
+        sim.push(x < 4 ? dice(random) : x);
+    }
+    assert(std::abs(sim.mean() - v[1]) <= 6 * *sim.standard_error());
+}
+
 static void metrics() {
     Performance p(100);
     assert(!p.sharpe());
@@ -240,6 +300,7 @@ int main() {
     signals();
     execution();
     passive();
+    games();
     metrics();
     std::cout << "apthq C++ tests passed\n";
 }

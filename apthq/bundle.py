@@ -15,6 +15,9 @@ MODULES = (
     "pricing",
     "backtest",
     "research",
+    "probability",
+    "stopping",
+    "derivatives",
 )
 PACKAGE = Path(__file__).resolve().parent
 CREDIT = """# Uses pre-event tools from https://github.com/seo-rii/apth-quant

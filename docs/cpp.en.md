@@ -105,3 +105,33 @@ int main() {
 3. `book_cancel(ticks, quantity, rho=0)` attributes other same-side cancellations at this price to the queue ahead by fraction ρ ∈ [0, 1]. Positive means a bid was withdrawn, negative an ask. Compare independent runs with ρ = 0 and 1 to bound sensitivity. A cancellation alone never fills the order. Call `cancel(size)` for an acknowledged reduction of your own size and `cancel()` for full cancellation. Reprice by cancelling and joining anew.
 4. `trade(ticks, aggressor)` accepts actual volume traded at this price, positive for aggressive buying and negative for selling. Only opposite-side executions consume the queue. Each cancellation removes floor(ρ × absolute size) units ahead, capped by current depth. Negative passive fee_bps credits the rebate to Ledger. Apply the returned `Fill` exactly once. Do not replay the same volume against multiple independent orders at the same price. A touch, bar extreme or quote disappearance cannot identify a trade.
 5. For a nonempty fill, `markout(fill, future_mid)` returns signed gross ticks per unit. At fill time this measures spread capture. At a later horizon it includes subsequent price movement. Record the later mid only when it becomes available. Keep this diagnostic separate from realized cash and fees.
+
+## Probability games
+
+These calculations follow the locally accessed course chapter `kaist/lect/docs/quant/14_probability_and_market_games.md`, sections 3, 6 and 7.
+
+```cpp
+#include "apthq.hpp"
+#include <cassert>
+
+int main() {
+    using namespace apthq;
+    CategoricalBayes state({3, 1});
+    Real evidence = std::exp(state.update({0.2L, 0.8L}));
+    assert(std::abs(evidence - 0.35L) < 1e-9L);
+    assert(std::abs(state.expected({0.2L, 0.9L}) - 0.6L) < 1e-9L);
+    BetaBernoulli coin;
+    coin.update(3, 1);
+    auto v = stopping_values({1,2,3,4,5,6}, {1,1,1,1,1,1}, 1);
+    assert(std::abs(v[1] - 4.25L) < 1e-9L);
+    MonteCarlo samples;
+    samples.push(1);
+    samples.push(3);
+    assert(*samples.standard_error() == 1);
+}
+```
+
+- `CategoricalBayes(prior_weights)` assumes a fixed hidden state. Supply nonnegative relative weights with positive total. `update(likelihoods)` takes one probability in [0,1] per state, conditioned on previous observations. It returns **log evidence** and updates the posterior in log space. Impossible evidence throws and preserves state. `probabilities()` returns the posterior. `expected(values)` averages conditional probabilities or rewards over it. Here the first state has posterior 3/7 and the next event has probability 0.6. Each update costs O(states).
+- `BetaBernoulli(alpha=1, beta=1)` takes positive prior shape parameters and `update(wins, losses)` adds counts of conditionally independent trials with one common success probability. After 3 successes and 1 failure, `mean()` predicts 4/6 for the next trial. `variance()` measures uncertainty about the latent probability.
+- `stopping_values(rewards, weights, redraws, cost=0)` assumes IID offers, a nonnegative cost paid per redraw, and mandatory acceptance of the final offer. With k redraws left, stop if k is zero or the offer is at least `v[k-1] - cost`. For a fair die, one free redraw raises the expected reward from 3.5 to 4.25. Runtime O(states × (redraws + 1)), memory O(states + redraws).
+- Feed independent payoffs to `MonteCarlo::push`. It keeps `count()`, `mean()` and `standard_error()` in constant memory. The last gives sample deviation divided by √n from the second sample onward, otherwise an empty optional. An empty mean throws. Record your seed. The tests compare a seeded simulation with exact enumeration and dynamic programming.
