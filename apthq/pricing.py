@@ -33,23 +33,94 @@ def black_scholes(spot, strike, years, rate, vol, kind="call", dividend=0.0):
     }
 
 
-def implied_vol(price, spot, strike, years, rate, kind="call", dividend=0.0):
-    """Bisection for vol in [1e-8, 10]. Reject ambiguous prices at the bounds."""
+def iv_diagnostics(
+    price,
+    spot,
+    strike,
+    years,
+    rate,
+    kind="call",
+    dividend=0.0,
+    price_tol=1e-10,
+    vol_tol=1e-10,
+    max_iter=128,
+):
+    """Bracketed Newton solve with safeguarded bisection and explicit stopping diagnostics."""
     _numbers([price])
+    if (
+        min(_numbers([price_tol, vol_tol])) <= 0
+        or type(max_iter) is not int
+        or not 1 <= max_iter <= 256
+    ):
+        raise ValueError("need positive tolerances and 1..256 iterations")
 
-    def premium(v):
-        return black_scholes(spot, strike, years, rate, v, kind, dividend)["price"]
+    def quote(v):
+        return black_scholes(spot, strike, years, rate, v, kind, dividend)
 
     low, high = 1e-8, 10.0
-    if not premium(low) < price < premium(high):
+    if not quote(low)["price"] < price < quote(high)["price"]:
         raise ValueError("price outside identifiable open volatility bracket")
-    for _ in range(64):
-        mid = (low + high) / 2
-        if premium(mid) < price:
-            low = mid
+    vol = 0.2
+    newton_steps = bisections = 0
+    previous_error = math.inf
+    for iteration in range(1, max_iter + 1):
+        result = quote(vol)
+        residual = result["price"] - price
+        vega = result["vega"]
+        _numbers([residual, vega])
+        if residual == 0:
+            reason = "exact_price"
+            break
+        if residual < 0:
+            low = vol
         else:
-            high = mid
-    return (low + high) / 2
+            high = vol
+        # Small absolute errors alone can hide large IV errors in a flat tail.
+        if abs(residual) <= price_tol and vega > 0 and abs(residual) <= vega * vol_tol:
+            reason = "price_tolerance"
+            break
+        if high - low <= vol_tol:
+            reason = "bracket_tolerance"
+            break
+        if iteration == max_iter:
+            reason = "max_iterations"
+            break
+        trial = vol - residual / vega if vega > 0 else None
+        # Bisect on a stalled Newton step, zero vega or loss of the bracket.
+        if trial is not None and low < trial < high and abs(residual) <= previous_error / 4:
+            vol = trial
+            newton_steps += 1
+            previous_error = abs(residual)
+        else:
+            midpoint = low + (high - low) / 2
+            if midpoint in (low, high):
+                reason = "machine_precision"
+                break
+            vol = midpoint
+            bisections += 1
+            previous_error = math.inf
+    return {
+        "vol": vol,
+        "model_price": result["price"],
+        "residual": residual,
+        "vega": vega,
+        "bracket": [low, high],
+        "bracket_width": high - low,
+        "iterations": iteration,
+        "newton_steps": newton_steps,
+        "bisections": bisections,
+        "stop_reason": reason,
+        "converged": reason not in ("max_iterations", "machine_precision"),
+        "price_within_tolerance": abs(residual) <= price_tol,
+    }
+
+
+def implied_vol(price, spot, strike, years, rate, kind="call", dividend=0.0):
+    """Return the scalar hybrid IV estimate on the open bracket (1e-8, 10)."""
+    result = iv_diagnostics(price, spot, strike, years, rate, kind, dividend)
+    if not result["converged"]:
+        raise ValueError("IV solver stalled, inspect iv_diagnostics")
+    return result["vol"]
 
 
 def position_size(equity, entry, stop, risk_fraction, lot=1, fee_bps=0.0):

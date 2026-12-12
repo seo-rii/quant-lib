@@ -38,3 +38,40 @@ print(vasicek_discount(0.03, 5, 0.3, 0.05, 0.01)["discount"])
 ### Concept sources
 
 Sources include archived Udemy captions and local study notes. *Financial Derivatives: A Quantitative Finance View* (1913642, lessons 110 and 126) covers parity and delta rebalancing. *Quantitative Finance & Algorithmic Trading in Python* (1350350, 92–94 and 109–113) motivates Monte Carlo option pricing and Vasicek discounting. *Fixed Income Analytics: Pricing and Risk Management* (3613634, 58, 62, 71) covers yield sensitivity. The paired sampling estimator and exact rate integral are independent adaptations. The [Vasicek pricing identity](https://formal-applied-math.github.io/formal-mathfin/m/MathFin.Models.Rates.VasicekBondPrice.html) provides a separate cross-check.
+
+## Exercise rights and averaging
+
+[Implementation](../apthq/options.py) · [Numerical checks](../tests/test_options.py)
+
+Distinguish the physical probability measure **P**, which describes realized outcomes and forecasts, from the risk-neutral pricing measure **Q**. Under Q the stock price drift here is r − q, with r the continuous rate and q the continuous dividend yield. Discount payoffs at r. A historical drift estimate answers a forecasting question. A pricing probability alone cannot justify a forecast of realized returns.
+
+```python
+from apthq.options import crr_price, asian_option
+
+params = (100, 100, 1, 0.05, 0.2)
+errors = [crr_price(*params, steps=n)["european_error"] for n in (50, 100, 200, 400)]
+assert abs(errors[-1]) < 0.006
+put = crr_price(*params, kind="put", american=True)
+assert put["early_exercise_premium"] > 0.5
+assert crr_price(*params, american=True)["first_exercise_step"] is None
+asian = asian_option(*params, fixings=12, pairs=4096, pilot=512, seed=42)
+assert asian["standard_error"] < asian["raw_standard_error"]
+```
+
+### Compare European and American values
+
+`crr_price(spot, strike, years, rate, vol, kind="call", dividend=0, steps=200, american=False)` implements a recombining [Cox–Ross–Rubinstein tree](https://bpb-us-w2.wpmucdn.com/u.osu.edu/dist/7/36891/files/2017/07/CRR79-1yy8av8.pdf). For Δt = T/steps, u = exp(σ√Δt), d = 1/u and p = [exp((r−q)Δt)−d]/(u−d). If p falls outside (0,1), refine the grid. The tree uses 1–1,024 steps, quadratic time and linear memory.
+
+Discount the probability-weighted child prices by exp(−rΔt). For American exercise take the larger of that continuation value and immediate intrinsic value, including at time zero. The example's 200-step put is approximately 6.0864 against 5.5635 on the identical European grid. A non-dividend-paying call at a positive rate has no exercise premium here. `first_exercise_step` is the earliest grid layer with any strictly preferred exercise, excluding numerical ties. `early_exercise_nodes` counts such nodes, including nodes below previously exercised branches. Neither is an exercise probability. Compare `european_error` against Black–Scholes across several grid sizes. Odd and even grids can converge from different sides. Test American prices against finer trees as well.
+
+### Arithmetic Asian option with a geometric control
+
+`asian_option(spot, strike, years, rate, vol, kind="call", dividend=0, fixings=12, pairs=4096, pilot=512, seed=42)` uses n equally spaced observations from T/n through T. The [arithmetic Asian payoff](https://www.mathworks.com/help/fininst/pricing-asian-options.html) is the positive part of the signed difference between the arithmetic average and the fixed strike. Take the opposite shocks for each paired path. One fixing reduces the contract to a European vanilla option.
+
+The geometric average G has log mean log(S) + (r−q−σ²/2)T(n+1)/(2n) and log variance σ²T(n+1)(2n+1)/(6n²). This gives the exact discounted geometric option value g. Following the [control variate method](https://ai.stanford.edu/~bangpeng/download/book/Monte_Carlo_Methods_in_Financial_Engineering__--_by_Paul_Glasserman.pdf#page=203), estimate β = Cov(X,Y)/Var(Y) on a **separate pilot stream**. X and Y are pair means of discounted arithmetic and geometric payoffs. Freeze β, then average X − β(Y−g) on fresh pairs. If the pilot variance vanishes, use β = 0. Changing `pilot` never changes the raw evaluation paths.
+
+The example's controlled estimate is about 6.15354 with standard error 0.00262, compared with raw standard error 0.06379. Error uses the sample deviation of independent evaluation pair means divided by √pairs, conditional on the pilot. The optional `ci95` is a normal approximation. A zero sample variance or few `positive_pairs` can hide rare outcomes. Require 1–512 fixings, at least two pairs per stream and (pilot + pairs) × fixings ≤ 1,000,000.
+
+A future early-exercise simulation could estimate continuation by least-squares Monte Carlo. Train regressions backward on one set of paths, freeze the exercise rule and evaluate discounted cash flows on separate paths. Using a path's future cash flow to fit its own exercise decision introduces [look-ahead bias](https://arxiv.org/abs/1810.02071). The current Asian contract exercises only at maturity.
+
+For further study, the supplied reading list maps this material to B8, second edition, chapter 11 and sections 12.2.3, 12.3 and 19.3. Local Quant chapter 16 also discusses option bounds, volatility and hedging.

@@ -43,6 +43,29 @@ assert position_size(10000, 100, 95, 0.01, lot=3, fee_bps=10)["units"] == 18
 assert round(kelly(0.6, 1)["weight"], 3) == 0.1
 ```
 
-[European Black–Scholes–Merton](https://formal-applied-math.github.io/formal-mathfin/m/MathFin.Models.BlackScholes.DividendsGreeks.html) assumes continuous rates and dividend yields, constant volatility and no early exercise. Enter decimals, years and positive spot, strike, time and volatility. Choose `kind="call"` or `"put"`. Delta and gamma refer to spot, theta is per calendar year, vega and rho are per 1.0 absolute volatility and rate change. Divide the latter two by 100 for one percentage point. Implied volatility bisects 64 times on the open bracket (1e−8, 10). It rejects endpoint prices including numerically indistinguishable deep intrinsic values.
+[European Black–Scholes–Merton](https://formal-applied-math.github.io/formal-mathfin/m/MathFin.Models.BlackScholes.DividendsGreeks.html) assumes continuous rates and dividend yields, constant volatility and no early exercise. Enter decimals, years and positive spot, strike, time and volatility. Choose `kind="call"` or `"put"`. Delta and gamma refer to spot, theta is per calendar year, vega and rho are per 1.0 absolute volatility and rate change. Divide the latter two by 100 for one percentage point. `implied_vol` combines Newton steps with bisection on the open bracket (1e−8, 10) and returns one number. It rejects endpoint prices including numerically indistinguishable deep intrinsic values.
 
 `position_size` divides equity × risk_fraction by absolute entry-to-stop distance plus fees at both prices, rounded down to valid lots. Check notional against cash independently. Gaps can exceed the assumed loss. For a binary wager `kelly` computes p−(1−p)/payoff then clips the fractional result to [0, cap]. The default fraction is 0.5. See [Busseti, Ryu and Boyd](https://www.web.stanford.edu/~boyd/papers/kelly.html) for a richer constrained treatment. This simplified formula assumes fixed odds and an estimated probability, and offers no drawdown guarantee. All examples are illustrative simulated calculations.
+
+## Inspect implied volatility and derivatives
+
+```python
+from apthq.pricing import iv_diagnostics
+from apthq.options import greek_check
+
+iv = iv_diagnostics(10.45, 100, 100, 1, 0.05)
+assert iv["converged"] and abs(iv["residual"]) < 1e-10
+assert round(iv["vol"], 6) == 0.199984
+check = greek_check(100, 100, 1, 0.05, 0.2)
+assert max(check["absolute_error"].values()) < 1e-6
+```
+
+`iv_diagnostics(price, spot, strike, years, rate, kind="call", dividend=0, price_tol=1e-10, vol_tol=1e-10, max_iter=128)` starts at 0.2. After evaluating the price it tightens the volatility bracket. A [Newton update](https://www.interactivebrokers.com/campus/ibkr-quant-news/implied-volatility-formulation-computation-and-robust-numerical-methods/) subtracts the signed pricing error divided by vega. Bisect when vega vanishes, the candidate leaves the open bracket, or the previous Newton step failed to reduce the absolute error by a factor of four. The bracket endpoints themselves are excluded from the initial price test. Both tolerances must be positive and the iteration cap must be 1–256.
+
+- `residual` is model premium minus input premium in price units. `vega` is price change per unit of annualized volatility. The example reprices to 10.45 with vega about 37.52. When vega is small, a tiny price discrepancy can correspond to a large volatility difference. Recompute with bid and ask separately to check sensitivity.
+- `iterations` counts trial prices after the initial bracket check. It equals one plus `newton_steps` plus `bisections`. `bracket_width` is the remaining search interval in volatility units. A precise price match may stop the solver while the bracket is still wide.
+- `exact_price` means equality in floating-point arithmetic. `price_tolerance` requires both a small residual and a local volatility correction within tolerance. `bracket_tolerance` means the volatility interval is narrow. Check `price_within_tolerance` separately. `max_iterations` and `machine_precision` set `converged=False`. No finite bracket can establish reliable IV when quoted time value rounds away.
+
+[`greek_check(spot, strike, years, rate, vol, kind="call", dividend=0, step=0.01)`](../apthq/options.py) reprices both sides of each perturbation. Spot, volatility and years use relative steps. The rate step is absolute. Use 0 < step < 0.5. Delta, vega and rho use central differences. Theta reverses the sign of the time-to-expiry derivative. Gamma uses [P(S+h) − 2P(S) + P(S−h)]/h². [Richardson extrapolation](https://ece.uwaterloo.ca/~dwharder/NumericalAnalysis/12Differentiation/richardson/complete.html) combines the `coarse` and `fine` differences as (4D(h/2) − D(h))/3. Compare `absolute_error` with the analytic Greeks over several step sizes. Cancellation can dominate tiny perturbations, particularly for gamma and near expiry.
+
+Use [exposure-based quote calibration](making.en.md) before applying inventory limits, [integer execution schedules](costs.en.md) for capacity constraints and [tree or Asian pricing](derivatives.en.md) for different exercise or payoff conventions. Suggested reading from the supplied list includes B9, chapters 3, 4.1 and 8.1–8.2 on numerical methods.

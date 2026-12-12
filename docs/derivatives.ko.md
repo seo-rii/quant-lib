@@ -38,3 +38,40 @@ print(vasicek_discount(0.03, 5, 0.3, 0.05, 0.01)["discount"])
 ### 개념 출처
 
 로컬 Udemy 자막과 학습 노트를 참고했습니다. *Financial Derivatives: A Quantitative Finance View* (1913642, 110·126강)에서 패리티와 델타 재조정을, *Quantitative Finance & Algorithmic Trading in Python* (1350350, 92~94·109~113강)에서 몬테카를로 가격과 바시체크 할인을, *Fixed Income Analytics: Pricing and Risk Management* (3613634, 58·62·71강)에서 금리 민감도를 참고했습니다. 대칭 난수의 쌍별 표준오차와 금리 적분은 별도로 구현했습니다. [바시체크 가격 공식](https://formal-applied-math.github.io/formal-mathfin/m/MathFin.Models.Rates.VasicekBondPrice.html)으로 교차 확인했습니다.
+
+## 행사 권리와 평균 가격
+
+[구현](../apthq/options.py) · [수치 검증](../tests/test_options.py)
+
+관측 결과와 미래 예측을 다루는 실제 확률측도 **P**와 가격 계산에 쓰는 위험중립 측도 **Q**를 구분합니다. 여기서 Q 아래 주가의 드리프트는 연속복리 금리 r에서 연속 배당수익률 q를 뺀 값이며, 만기 지급액은 금리 r로 할인합니다. 과거 드리프트 추정은 예측에 해당합니다. 가격 계산에 쓰는 확률만으로 실제 수익률을 예측할 수 없습니다.
+
+```python
+from apthq.options import crr_price, asian_option
+
+params = (100, 100, 1, 0.05, 0.2)
+errors = [crr_price(*params, steps=n)["european_error"] for n in (50, 100, 200, 400)]
+assert abs(errors[-1]) < 0.006
+put = crr_price(*params, kind="put", american=True)
+assert put["early_exercise_premium"] > 0.5
+assert crr_price(*params, american=True)["first_exercise_step"] is None
+asian = asian_option(*params, fixings=12, pairs=4096, pilot=512, seed=42)
+assert asian["standard_error"] < asian["raw_standard_error"]
+```
+
+### 유럽형과 미국형 비교
+
+`crr_price(spot, strike, years, rate, vol, kind="call", dividend=0, steps=200, american=False)`는 재결합하는 [Cox–Ross–Rubinstein 이항트리](https://bpb-us-w2.wpmucdn.com/u.osu.edu/dist/7/36891/files/2017/07/CRR79-1yy8av8.pdf)를 씁니다. Δt = T/steps일 때 u = exp(σ√Δt), d = 1/u, p = [exp((r−q)Δt)−d]/(u−d)입니다. p가 (0,1)을 벗어나면 시간 격자를 더 잘게 나누세요. 1~1,024단계를 지원하며 시간은 단계 수의 제곱, 메모리는 단계 수에 비례합니다.
+
+다음 두 노드 가격의 확률 가중 평균에 exp(−rΔt)를 곱해 할인합니다. 미국형은 시작 시점을 포함해 이 계속 가치와 즉시 행사에 따른 내재가치 중 큰 값을 씁니다. 예제의 200단계 미국형 풋은 약 6.0864이고 같은 격자의 유럽형은 5.5635입니다. 양의 금리에 배당이 없는 콜은 여기서 조기행사 프리미엄이 없습니다. `first_exercise_step`은 수치상 동점을 제외하고 한 노드라도 즉시 행사가 유리한 첫 단계입니다. `early_exercise_nodes`는 이전에 행사한 경로 아래의 노드까지 포함한 해당 노드 수입니다. 두 값 모두 행사 확률로 해석할 수 없습니다. 여러 격자 크기에서 블랙–숄즈 가격과의 차이 `european_error`를 확인하세요. 홀수와 짝수 격자가 서로 다른 방향에서 수렴할 수 있습니다. 미국형도 단계 수를 늘려 가격이 안정되는지 확인하세요.
+
+### 기하평균을 제어변수로 쓰는 산술평균 아시안 옵션
+
+`asian_option(spot, strike, years, rate, vol, kind="call", dividend=0, fixings=12, pairs=4096, pilot=512, seed=42)`는 T/n부터 T까지 균등한 시각 n개에서 관측합니다. [산술평균 아시안 옵션](https://www.mathworks.com/help/fininst/pricing-asian-options.html)은 산술평균과 고정 행사가의 차이에 콜·풋 부호를 곱한 뒤 양의 부분만 지급합니다. 한 쌍의 경로에 부호가 반대인 충격을 적용합니다. 만기 한 번만 관측하면 일반 유럽형 옵션과 같습니다.
+
+기하평균 G의 로그는 평균 log(S) + (r−q−σ²/2)T(n+1)/(2n), 분산 σ²T(n+1)(2n+1)/(6n²)인 정규분포입니다. 이로부터 기하평균 옵션의 정확한 할인 가격 g를 구합니다. [제어변수 기법](https://ai.stanford.edu/~bangpeng/download/book/Monte_Carlo_Methods_in_Financial_Engineering__--_by_Paul_Glasserman.pdf#page=203)을 적용해 **별도의 예비 난수열**에서 β = Cov(X,Y)/Var(Y)를 추정합니다. X와 Y는 산술·기하평균 옵션의 할인 지급액을 경로 한 쌍 안에서 평균한 값입니다. β를 고정하고 새 경로 쌍에서 X − β(Y−g)를 평균합니다. 예비 표본의 분산이 0이면 β = 0을 씁니다. `pilot`을 바꿔도 평가 경로는 그대로입니다.
+
+예제에서 보정 가격은 약 6.15354, 표준오차는 0.00262이며 보정 전 표준오차는 0.06379입니다. 예비 표본이 주어졌을 때 독립된 평가용 경로 쌍의 평균값들에서 표본표준편차를 구하고 √pairs로 나눕니다. 선택적 `ci95`는 정규근사 구간입니다. 표본분산이 0이거나 `positive_pairs`가 작으면 희귀한 결과를 놓쳤을 수 있습니다. 관측 시점은 1~512개, 난수열별 경로 쌍은 최소 2개, (pilot + pairs) × fixings는 100만 이하입니다.
+
+향후 조기행사 모의 실험으로 확장할 때 최소제곱 몬테카를로로 계속 가치를 추정할 수 있습니다. 한 경로 집합에서 만기부터 거꾸로 회귀식을 학습하고 행사 규칙을 고정한 다음 별도 경로에서 할인 현금흐름을 평가하세요. 같은 경로의 미래 현금흐름을 해당 경로의 행사 결정 학습에 사용하면 [미래 정보 편향](https://arxiv.org/abs/1810.02071)이 생깁니다. 현재 아시안 옵션은 만기에만 행사합니다.
+
+제공된 독서 목록 중 B8 《파이썬을 활용한 금융 분석》 2판 11장·12.2.3절·12.3절·19.3절을 관련 학습 범위로 권합니다. 로컬 Quant 16장에서도 옵션 가격 경계, 변동성과 헤지를 다룹니다.

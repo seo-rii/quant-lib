@@ -43,6 +43,29 @@ assert position_size(10000, 100, 95, 0.01, lot=3, fee_bps=10)["units"] == 18
 assert round(kelly(0.6, 1)["weight"], 3) == 0.1
 ```
 
-[유럽형 블랙–숄즈–머튼 모형](https://formal-applied-math.github.io/formal-mathfin/m/MathFin.Models.BlackScholes.DividendsGreeks.html)은 연속복리 금리와 연속 배당수익률, 고정 변동성, 조기 행사 불가를 가정합니다. 비율은 소수, 기간은 연 단위이고 현물·행사가·잔존기간·변동성은 모두 양수입니다. `kind="call"` 또는 `"put"`을 선택합니다. 델타·감마는 현물 기준, 세타는 달력상 1년 기준입니다. 베가·로는 변동성과 금리의 절대값 1.0 변화 기준이므로 1%포인트 변화로 보려면 100으로 나눕니다. 내재변동성은 열린 범위 (1e−8, 10)에서 이분법 64회로 구합니다. 극단적인 내가격 등 경곗값과 수치상 구별할 수 없는 가격은 거부합니다.
+[유럽형 블랙–숄즈–머튼 모형](https://formal-applied-math.github.io/formal-mathfin/m/MathFin.Models.BlackScholes.DividendsGreeks.html)은 연속복리 금리와 연속 배당수익률, 고정 변동성, 조기 행사 불가를 가정합니다. 비율은 소수, 기간은 연 단위이고 현물·행사가·잔존기간·변동성은 모두 양수입니다. `kind="call"` 또는 `"put"`을 선택합니다. 델타·감마는 현물 기준, 세타는 달력상 1년 기준입니다. 베가·로는 변동성과 금리의 절대값 1.0 변화 기준이므로 1%포인트 변화로 보려면 100으로 나눕니다. `implied_vol`은 열린 범위 (1e−8, 10)에서 뉴턴법과 이분법을 결합해 내재변동성 하나를 반환합니다. 극단적인 내가격 등 경곗값과 수치상 구별할 수 없는 가격은 거부합니다.
 
 `position_size`는 순자산 × 위험 비율을 진입가와 손절가의 절대 차이 및 양쪽 수수료의 합으로 나누고 주문 단위로 내립니다. 현금과 명목금액은 별도로 확인하세요. 가격이 뛰면 실제 손실이 가정을 넘을 수 있습니다. 이항 결과의 `kelly`는 p−(1−p)/손익비를 계산하고 기본 0.5배를 적용한 다음 [0, cap]으로 제한합니다. 더 구체적인 제약은 [Busseti, Ryu, Boyd의 연구](https://www.web.stanford.edu/~boyd/papers/kelly.html)를 참고하세요. 여기서는 고정 손익비와 추정 승률을 가정하므로 낙폭 한도를 보장하지 않습니다. 모든 예제는 모의 계산용입니다.
+
+## 내재변동성과 그릭스 진단
+
+```python
+from apthq.pricing import iv_diagnostics
+from apthq.options import greek_check
+
+iv = iv_diagnostics(10.45, 100, 100, 1, 0.05)
+assert iv["converged"] and abs(iv["residual"]) < 1e-10
+assert round(iv["vol"], 6) == 0.199984
+check = greek_check(100, 100, 1, 0.05, 0.2)
+assert max(check["absolute_error"].values()) < 1e-6
+```
+
+`iv_diagnostics(price, spot, strike, years, rate, kind="call", dividend=0, price_tol=1e-10, vol_tol=1e-10, max_iter=128)`는 변동성 0.2에서 시작합니다. 가격을 평가한 뒤 변동성 탐색 구간을 좁힙니다. [뉴턴법](https://www.interactivebrokers.com/campus/ibkr-quant-news/implied-volatility-formulation-computation-and-robust-numerical-methods/)은 부호 있는 가격 오차를 베가로 나눈 값을 현재 변동성에서 뺍니다. 베가가 0이거나 후보가 열린 탐색 구간을 벗어나거나 직전 뉴턴 단계에서 절대 오차가 4분의 1 이하로 줄지 않으면 이분법을 씁니다. 최초 검사에서 양 끝 가격은 제외합니다. 두 허용오차는 양수이며 반복 한도는 1~256입니다.
+
+- `residual`은 모형 가격에서 입력 가격을 뺀 값입니다. `vega`는 연환산 변동성 1.0 변화당 가격 변화입니다. 예제에서 복원한 가격은 10.45이고 베가는 약 37.52입니다. 베가가 작으면 작은 가격 차이도 큰 변동성 차이로 이어질 수 있습니다. 매수·매도 호가에 각각 적용해 민감도를 확인하세요.
+- `iterations`는 초기 구간 확인 이후 시도한 가격 수로 1 + `newton_steps` + `bisections`입니다. `bracket_width`는 변동성 단위의 남은 탐색 폭입니다. 가격이 일치하면 구간이 넓어도 탐색이 끝날 수 있습니다.
+- `exact_price`는 부동소수점 계산상 가격이 일치했다는 뜻입니다. `price_tolerance`는 가격 오차와 국소 변동성 보정량이 모두 허용오차 이내인 경우입니다. `bracket_tolerance`는 변동성 구간이 충분히 좁아진 경우이므로 `price_within_tolerance`를 별도로 확인하세요. `max_iterations`와 `machine_precision`은 `converged=False`입니다. 시간가치가 반올림으로 사라진 호가에서는 내재변동성을 신뢰하기 어렵습니다.
+
+[`greek_check(spot, strike, years, rate, vol, kind="call", dividend=0, step=0.01)`](../apthq/options.py)는 각 입력을 양쪽으로 움직여 가격을 다시 계산합니다. 현물·변동성·잔존기간은 상대 간격을 쓰고 금리는 절대 간격을 씁니다. 0 < step < 0.5입니다. 델타·베가·로는 중앙차분으로 계산하며 세타는 잔존기간 미분의 부호를 바꿉니다. 감마는 [P(S+h) − 2P(S) + P(S−h)]/h²입니다. [리처드슨 외삽](https://ece.uwaterloo.ca/~dwharder/NumericalAnalysis/12Differentiation/richardson/complete.html)은 `coarse`와 `fine`을 (4D(h/2) − D(h))/3으로 결합합니다. 여러 간격에서 해석적 그릭스와의 차이 `absolute_error`를 비교하세요. 특히 감마와 만기 부근에서 간격을 지나치게 줄이면 상쇄 오차가 커질 수 있습니다.
+
+함께 보기 좋은 예제로 [실제 호가 노출에 따른 체결률 추정](making.ko.md), [수량 제약이 있는 분할 주문](costs.ko.md), [이항트리와 아시안 옵션 가격](derivatives.ko.md)이 있습니다. 제공된 독서 목록 중 B9 《파이썬을 이용한 수치해석》 3장·4.1절·8.1~8.2절을 관련 학습 범위로 권합니다.
