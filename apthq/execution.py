@@ -298,6 +298,9 @@ def quote_plan(
     def hit(side, kind, anchor, edge, cap):
         sign = 1 if side == "buy" else -1
         for level in book[side]:
+            if not level[1]:
+                # Already consumed by the take pass. Deeper levels may still qualify.
+                continue
             gain = sign * (anchor - Decimal(str(level[0])))
             units = min(level[1], room[side], cap)
             if gain < edge or (kind == "take" and gain <= 0) or units <= 0:

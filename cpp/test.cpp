@@ -91,8 +91,22 @@ static void signals() {
     close_to(vt.push(99, 1), 0.7L);
     assert(vt.push(99, 1) == 0);
 
+    // Python conventions: dead band, arithmetic EMA seed, current value in the window.
+    Momentum banded(1, 0.05L);
+    assert(banded.push(100) == 0 && banded.push(104) == 0 && banded.push(110) == 1);
+    assert(banded.push(104) == -1 && banded.push(104) == 0);
+    SeededEma seeded(3);
+    assert(!seeded.push(1) && !seeded.push(2));
+    close_to(*seeded.push(3), 2);
+    close_to(*seeded.push(4), 3);
+    Reversion inclusive(3, 1.2L, 0.5L, true);
+    assert(inclusive.push(1) == 0 && inclusive.push(1) == 0 && inclusive.push(4) == -1);
+    assert(inclusive.push(4) == -1 && inclusive.push(4) == 0 && inclusive.push(1) == 1);
+
     rejects([] { Window x(0); });
     rejects([] { Momentum x(-1); });
+    rejects([] { Momentum x(2, -0.1L); });
+    rejects([] { SeededEma x(0); });
     rejects([] { Trend x(5, 5); });
     rejects([] { Reversion x(3, 1, 1); });
     rejects([&] { b.push(0); });
@@ -151,6 +165,54 @@ static void execution() {
 }
 
 // Paired with tests/test_execution_edges.py. All quantities fit signed 64-bit.
+static void quoting() {
+    const std::vector<Level> bids{{9998, 3}, {9996, 25}, {9995, 25}};
+    const std::vector<Level> asks{{10002, 4}, {10004, 25}};
+    const auto fv = fair_value(bids, asks, 10);
+    assert(fv.wall_bid == 9996 && fv.wall_ask == 10004);
+    close_to(fv.wall_mid, 10000);
+    close_to(*fv.filtered_mid, 10000);
+    close_to(fv.mid, 10000);
+    close_to(fv.weighted_mid, (10002.0L * 3 + 9998.0L * 4) / 7);
+    assert(!fair_value({{9998, 3}}, {{10002, 4}}, 5).filtered_mid);
+
+    auto plan = quote_plan({{10001, 5}, {9996, 25}}, {{10004, 25}}, 10000, 45, 50);
+    assert(plan.orders.size() == 3);
+    assert(!plan.orders[0].buy && plan.orders[0].kind == OrderKind::take);
+    assert(plan.orders[0].ticks == 10001 && plan.orders[0].quantity == 5);
+    assert(plan.bid && plan.bid->ticks == 9997 && plan.bid->quantity == 5);
+    assert(plan.ask && plan.ask->ticks == 10003 && plan.ask->quantity == 90);
+    assert(plan.buy_quantity == 5 && plan.sell_quantity == 95);
+
+    QuoteRule rule;
+    rule.clear = 20;
+    plan = quote_plan({{9990, 5}}, {{9998, 5}, {10000, 10}}, 10000, -45, 50, rule);
+    assert(plan.orders[1].buy && plan.orders[1].kind == OrderKind::clear);
+    assert(plan.orders[1].ticks == 10000 && plan.orders[1].quantity == 10);
+
+    rule = {};
+    rule.make_edge = 0;
+    plan = quote_plan({{9999, 3}}, {{10001, 4}}, 10000, 0, 10, rule);
+    assert(plan.bid->ticks == 9999 && plan.ask->ticks == 10001);
+    plan = quote_plan({{9999, 3}, {9990, 30}}, {{10001, 4}}, 10000, 0, 10);
+    assert(plan.bid->ticks == 9999);
+    rule = {};
+    rule.skew = 0.125L;
+    rule.quote_size = 7;
+    plan = quote_plan(bids, asks, 10000, 40, 50, rule);
+    close_to(plan.reference, 9995);
+    assert(!plan.orders[0].buy && plan.orders[0].ticks == 9998 && plan.orders[0].quantity == 3);
+    assert(plan.bid->ticks == 9994 && plan.bid->quantity == 7);
+    plan = quote_plan({}, {}, 10000, 50, 50);
+    assert(!plan.bid && plan.ask->quantity == 100);
+
+    rejects([&] { quote_plan(bids, asks, 10000, 51, 50); });
+    rejects([&] { quote_plan({{10, 1}}, {{10, 1}}, 10, 0, 5); });
+    rejects([&] { quote_plan({{9, 1}, {9, 1}}, {}, 10, 0, 5); });
+    rejects([&] { QuoteRule bad; bad.clear = 51; quote_plan(bids, asks, 10000, 0, 50, bad); });
+    rejects([&] { fair_value(bids, {}, 1); });
+}
+
 static void exact_edges() {
     for (Real last : {12.0L, 12.0000000000000001L}) {
         Breakout b(3);
@@ -488,6 +550,7 @@ int main() {
     windows();
     signals();
     execution();
+    quoting();
     exact_edges();
     passive();
     games();

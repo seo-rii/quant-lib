@@ -8,6 +8,7 @@ import unittest
 from apthq.allocation import compare_allocations
 from apthq.autoreg import arima_forecast
 from apthq.backtest import replay
+from apthq.execution import quote_plan
 from apthq.forecast import spa
 from apthq.making import passive_replay
 from apthq.pairs import kalman_filter, kalman_smoother, pair_path, pairs_lab, synthetic_pair
@@ -178,6 +179,15 @@ class Followup(unittest.TestCase):
             "passive_replay", {"events": events, "inventory_limit": 10, "trade_through": True}
         )
         self.assertEqual(by_tool["fills_count"], 3)
+
+    def test_clear_continues_past_taken_levels(self):
+        plan = quote_plan([[9990, 5]], [[9998, 5], [10000, 10]], 10000, -45, 50, clear=20)
+        rows = [(o["kind"], o["side"], o["price"], o["quantity"]) for o in plan["orders"]]
+        self.assertEqual(rows[:2], [("take", "buy", 9998, 5), ("clear", "buy", 10000, 10)])
+        self.assertEqual(plan["position_range"], [-50, 50])
+        mirror = quote_plan([[10002, 5], [10000, 10]], [[10010, 5]], 10000, 45, 50, clear=20)
+        rows = [(o["kind"], o["side"], o["price"], o["quantity"]) for o in mirror["orders"]]
+        self.assertEqual(rows[:2], [("take", "sell", 10002, 5), ("clear", "sell", 10000, 10)])
 
     def test_spa_reports_expected_blocks(self):
         rng = random.Random(1)

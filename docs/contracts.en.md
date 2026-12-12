@@ -3,8 +3,10 @@
 
 |Policy|Python|C++|
 |---|---|---|
-|EMA seed|first window SMA, earlier None|first observation|
-|Reversion reference|includes current bar|previous window|
+|EMA seed|first window SMA, earlier None|`Ema` uses the first observation, `SeededEma` matches Python|
+|Reversion reference|includes current bar|previous window by default, `include_current=true` matches Python|
+|Momentum dead band|`threshold`|`Momentum(lag, threshold)`, default 0|
+|Quote plan prices|any tick, decimal arithmetic|integer ticks, `long double`|
 |Volatility sizing|log returns, population SD|simple returns, sample SD|
 |Passive trade input|resting side|signed aggressor|
 |No fill VWAP|None|0|
@@ -29,7 +31,7 @@ def aggressor(resting, size):
 assert aggressor("buy", 3) == -3
 ```
 
-To match the Python EMA feed only the window mean into a new C++ Ema, then the subsequent prices. Convert tick values back to cash with tick size and multiplier. Convert unfilled VWAP to missing before averaging. Test identical conventions on shared inputs. For random methods supply the same draws or compare distributions, since generators can differ. [C++ source](../cpp/apthq.hpp) · [Python](../apthq/indicators.py)
+To match the Python EMA use `SeededEma`, or feed only the window mean into a new C++ Ema, then the subsequent prices. When g++ is present, [`tests/test_cpp_parity.py`](../tests/test_cpp_parity.py) compiles [`cpp/parity.cpp`](../cpp/parity.cpp) and compares `SeededEma`, `Momentum`, `Reversion`, `fair_value` and `quote_plan` with Python on identical inputs. Convert tick values back to cash with tick size and multiplier. Convert unfilled VWAP to missing before averaging. Test identical conventions on shared inputs. For random methods supply the same draws or compare distributions, since generators can differ. [C++ source](../cpp/apthq.hpp) · [Python](../apthq/indicators.py)
 
 ## Reproduce numerical boundaries
 
