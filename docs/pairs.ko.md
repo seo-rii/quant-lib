@@ -59,3 +59,73 @@ assert len(path["rows"]) == 180 and len(path["targets"]) == 300
 현물 주식 계좌에서는 자산 × 비중을 각각의 체결 가격으로 나누고 주문 단위에 맞춘 뒤 차입, 총노출과 현금 한도를 재확인하세요. β가 음수이면 두 종목이 같은 방향일 수도 있습니다. 이 시뮬레이션은 소수 비중을 사용합니다. 실제 대차 가능 여부와 두 주문의 체결 시차는 별도로 모형화해야 합니다.
 
 예제에서 공적분과 구조변화 시나리오는 처음 120개 관측값이 같고 모의 p값도 0.01로 같습니다. 인덱스 150에서 관계가 바뀌면 고정 헤지의 검증 최대 |z|는 약 4.01에서 12.26으로 커집니다. 학습 구간에서 강한 관계가 있어도 거래가 시작된 뒤 깨질 수 있습니다.
+
+## 변화 탐지와 대응 정책 분리하기
+
+여러 페어를 검정하기 전에 [test_budget](multiple.ko.md)으로 가능한 최소 p값과 Holm의 첫 임계값을 비교하세요. 학습 구간에서 검정을 통과해도 이후 관계가 바뀔 수 있습니다. [변화 탐지 모듈](../apthq/change.py)은 경보와 선택적 거래 중단을 분리합니다.
+
+```python
+from apthq.change import pair_alarm, stop_on_alarm
+from apthq.pairs import pair_path, synthetic_pair
+from apthq.backtest import replay
+
+data = synthetic_pair("weak_break", n=300, seed=20000)
+alarm = pair_alarm(**data, formation=120, threshold=38.511602783372275)
+base = pair_path(**data, formation=120, method="fixed")["targets"]
+stop = stop_on_alarm(base, alarm["first_alarm"])
+prices = list(zip(data["y"], data["x"]))
+for target in (base, stop):
+    print(replay(prices[120:], target[120:], lag=1, fee_bps=1, slippage_bps=1)["stats"])
+```
+
+`pair_alarm`은 처음 F개 행으로 로그가격 헤지를 고정합니다. 학습 잔차 e로 절편 없이 φ = Σ eₜ eₜ₋₁ / Σ eₜ₋₁²를 추정합니다. `prewhiten=False`면 φ = 0으로 두고 원잔차를 씁니다. 척도 s는 F−1개 오차 eₜ − φ eₜ₋₁의 제곱평균제곱근입니다. 계수와 척도를 고정하고 학습 마지막 잔차를 초깃값으로 삼아 t = F부터 감시합니다.
+
+[NIST 누적합 관리도](https://www.itl.nist.gov/div898/handbook/pmc/section3/pmc323.htm)를 참고했습니다. `CUSUM(threshold, k=0.5).update(u)`에 u = (eₜ − φ eₜ₋₁)/s를 넣습니다. 둘 다 0에서 시작해 plus = max(0, plus + u − k), minus = max(0, minus − u − k)로 갱신합니다. 한 번 갱신할 때 시간과 메모리는 일정합니다. 두 값 중 하나라도 처음 h를 초과할 때만 참을 반환하고 경로 최댓값을 계속 기록합니다. `cusum(values, threshold)`은 이미 표준화한 입력을 받습니다. 인덱스는 0부터 세며 `pair_alarm`은 전체 자료의 절대 인덱스 또는 null을 반환합니다. φ를 추정해도 오차가 독립이라는 보장은 없습니다.
+
+`stop_on_alarm`은 원본 목표 비중을 보존하고 경보 행부터 끝까지 목표를 0으로 지정합니다. 지연이 한 구간이면 체결 가능한 경우 다음 구간에 청산됩니다. 그 전까지 기존 보유분이나 대기 주문에서 추가 손실이 생길 수 있습니다. 신규 진입 차단, 점진적 축소, 대기 후 재추정은 각각 따로 검증할 정책입니다.
+
+## 합성 실험 재현
+
+```sh
+python3 -m examples.change_lab --trials 20
+python3 -m examples.change_lab --trials 2000
+```
+
+[실행기](../examples/change_lab.py)는 19~2,000회를 받습니다. 20회는 동작 확인용입니다. 아래 수치는 시나리오별 2,000회 결과입니다. 가격은 300개이고 F = 120입니다. 인덱스 150에서 로그 Y의 관계가 바뀝니다. `weak_break`는 같은 충격에서 안정 경로와 변화 경로의 로그 Y 차이를 1/4만 반영합니다. 특정한 인위적 변화에 대한 실험입니다.
+
+안정 경로 시드 0~1,999에서 탐지 방식별 경로 최댓값을 정렬해 ceil(0.95 × 2,001) = 1,901번째 값을 h로 정합니다. 탐지 평가는 시드 10,000~11,999를 씁니다. 인덱스 150 이전 경보가 조기 경보입니다. 지연은 변화 시점 이후에 탐지한 경우에만 경보 인덱스에서 150을 뺍니다. 경보가 전혀 없으면 미탐입니다. 두 변화 시나리오의 조기 경보 수는 같습니다.
+
+| 입력 | h | 안정 경로 오경보 | 조기 경보 | 지연 중앙값, 강 / 약 | 미탐, 강 / 약 |
+| --- | --- | --- | --- | --- | --- |
+| raw | 5 | 1,994 | 1,189 | 0 / 1 | 0 / 0 |
+| raw | 109.9916 | 103 | 0 | 5 / 22 | 2 / 156 |
+| AR(1) | 38.5116 | 94 | 0 | 2 / 14 | 0 / 142 |
+
+거래 결과는 별도 시드 20,000~21,999로 평가합니다. 같은 가격으로 기본 정책과 보정한 AR(1) 경보 후 영구 중단 정책을 짝지어 비교합니다. 고정 헤지, 진입 2, 청산 0.5, 지연 1, 수수료 1bp, 슬리피지 1bp, 차입 비용 0, 마지막 청산을 적용합니다. 화살표는 기본에서 중단으로 바꿀 때의 평균값입니다. 효용은 순누적수익률에서 최대낙폭을 뺀 값입니다. 회전율은 거래한 노출의 절댓값 합계입니다.
+
+| 경로 | 순수익률 % | 최대낙폭 % | 회전율 | 효용 % | 순수익 차이 ± 모의 표준오차, bp |
+| --- | --- | --- | --- | --- | --- |
+| cointegrated | 3.644 → 3.601 | 0.841 → 0.833 | 15.35 → 15.18 | 2.803 → 2.769 | −4.23 ± 0.77 |
+| weak_break | 1.045 → 0.905 | 2.512 → 1.377 | 9.26 → 6.53 | −1.467 → −0.472 | −13.98 ± 3.69 |
+| break | 0.788 → 0.506 | 5.873 → 1.506 | 7.24 → 4.60 | −5.084 → −1.001 | −28.28 ± 10.04 |
+
+강한 변화에서 중단 정책은 수익률 기준 960승, 1,035패, 5무입니다. 정책별 하위 5% 경로 평균 손실은 13.23%에서 11.72%로 낮아집니다. 낙폭이 줄어드는 동시에 평균 수익률도 낮아집니다. 짝지은 몬테카를로 표준오차는 경로별 차이의 표본표준편차를 √2,000으로 나눈 값입니다. 보정된 임계값을 고정한 조건부 결과여서 임계값 추정 및 모형의 불확실성은 빠집니다. 감시 기간, 잔차 과정, 경보 초기화 정책이 바뀌면 다시 보정하세요.
+
+## 첫 경보 이후 대응 비교
+
+`alarm_policies`의 `continue`는 기존 고정 헤지를 유지한다. 첫 경보 시 `no_entry`는 직전 포지션의 정상 청산까지만 허용한다. 아래 `taper`는 네 번의 결정에 걸쳐 직전 목표를 선형으로 축소한다. `exit`는 즉시 목표를 0으로 둔다. `reform`은 목표를 0으로 두고 경보 다음 32개 관측으로 한 번 다시 적합한다. 경보 후 33번째 관측부터 재진입할 수 있다. 두 번째 경보에는 반응하지 않는다. 실제 체결에는 재생기의 지연이 적용된다.
+
+```python
+from apthq.backtest import replay
+from apthq.change import alarm_policies
+from apthq.pairs import synthetic_pair
+
+p = synthetic_pair("break", 300, seed=20000)
+trial = alarm_policies(**p, formation=120, threshold=38.5116, taper=4, refit=32)
+market = list(zip(p["y"][120:], p["x"][120:]))
+for name, targets in trial["targets"].items():
+    out = replay(market, targets[120:], lag=1, fee_bps=1, slippage_bps=1, liquidate=True)
+    print(name, out["stats"]["total_return"], out["stats"]["max_drawdown"])
+```
+
+위 표는 유지와 중단 두 정책을 비교했다. 과거 목표의 불변성은 [테스트](../tests/test_change.py)로 확인한다. 큰 변화 경로에서 낙폭 벌점 계수를 λ로 두면 평균 효용 차이는 약 −0.2828 + 4.3661λ%p다. 순위가 바뀌는 0.065 부근은 이 생성기와 평가 구간에 의존한다.

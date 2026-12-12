@@ -310,13 +310,13 @@ def pairs_lab(
 def synthetic_pair(kind="cointegrated", n=360, seed=42):
     """Labeled educational scenarios. A break shifts the relation halfway through."""
     if (
-        kind not in ("independent", "cointegrated", "break")
+        kind not in ("independent", "cointegrated", "weak_break", "break")
         or type(n) is not int
         or not 16 <= n <= 50000
         or type(seed) is not int
     ):
         raise ValueError(
-            "choose independent, cointegrated or break, 16..50000 prices and integer seed"
+            "choose independent, cointegrated, weak_break or break, 16..50000 prices and integer seed"
         )
     rng = random.Random(seed)
     x, y = [], []
@@ -329,8 +329,12 @@ def synthetic_pair(kind="cointegrated", n=360, seed=42):
         else:
             e = 0.55 * e + shock
             v = 1.35 * u + e
-            if kind == "break" and t >= n // 2:
-                v = 0.18 + 0.65 * u + e
+            if t >= n // 2:
+                broken = 0.18 + 0.65 * u + e
+                if kind == "break":
+                    v = broken
+                elif kind == "weak_break":
+                    v += 0.25 * (broken - v)
         x.append(100 * math.exp(u))
         y.append(80 * math.exp(v))
     return {"y": y, "x": x}
