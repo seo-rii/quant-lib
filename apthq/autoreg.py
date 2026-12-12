@@ -13,6 +13,7 @@ import math
 import random
 from statistics import fmean, stdev
 
+from .forecast import interval_score, loss_table
 from .metrics import _numbers
 from .volatility import _ts_acf, _ts_confidence
 
@@ -223,7 +224,9 @@ def arima_forecast(values, p=1, d=0, q=0, steps=1, confidence=0.95, lags=10):
     }
 
 
-def arima_test(values, train, p=1, d=0, q=0, lags=10, confidence=0.95, horizon=1):
+def arima_test(
+    values, train, p=1, d=0, q=0, lags=10, confidence=0.95, horizon=1, details=False
+):
     """Fixed training fit, rolling origins. Forecast h ahead, then reveal one point."""
     xs = difference(values, 0)
     _ar_order(horizon, 1, 512)
@@ -267,11 +270,50 @@ def arima_test(values, train, p=1, d=0, q=0, lags=10, confidence=0.95, horizon=1
             "mae": fmean(map(abs, e)),
             "coverage": covered / n,
             "covered": covered,
+            "interval_score": fmean(
+                interval_score(y, point - half[name], point + half[name], 1 - confidence)
+                for y, point in zip(actual, estimates)
+            ),
             "half_width": half[name],
             "first_forecast": estimates[0],
             "last_forecast": estimates[-1],
         }
+    # Fix empirical h-step change quantiles using only training targets.
+    baseline = None
+    if train > horizon:
+        diffs = sorted(xs[i] - xs[i - horizon] for i in range(horizon, train))
+        k = int((1 - confidence) * len(diffs) / 2)
+        low, high = diffs[k], diffs[-1 - k]
+        errors = [y - pred for y, pred in zip(actual, predictions["naive"])]
+        baseline = dict(
+            lower_offset=low,
+            upper_offset=high,
+            training_count=len(diffs),
+            coverage=sum(low <= e <= high for e in errors) / n,
+            interval_score=fmean(interval_score(e, low, high, 1 - confidence) for e in errors),
+        )
+    extra = {}
+    if details:
+        rows = [
+            dict(
+                asset="series",
+                decision=train + i - 1,
+                horizon=horizon,
+                target_end=train + i + horizon - 1,
+                available_at=train + i + horizon - 1,
+                actual=y,
+                prediction=predictions["arima"][i],
+                reference=predictions["naive"][i],
+                candidate_id="arima",
+                fit_id="train-" + str(train),
+                fold=0,
+            )
+            for i, y in enumerate(actual)
+        ]
+        extra["losses"] = loss_table(rows, len(xs) - 1, lags=horizon - 1)
     return {
+        **extra,
+        "interval_baselines": {"empirical": baseline},
         "train": train,
         "test": n,
         "horizon": horizon,
