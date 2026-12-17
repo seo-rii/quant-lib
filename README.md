@@ -57,7 +57,7 @@ python3 -m apthq list --group execution
 | Decide when an input is usable | [Clocks and revisions](docs/data-contract.en.md) · [Labels and fitted states](docs/learning.en.md) |
 | Check units, fills and porting assumptions | [Accounting comparison](docs/accounting.en.md) · [Python and C++](docs/contracts.en.md) |
 | Find evidence and limitations | [Books, papers and tests](docs/references.en.md) · [Pair formation and hedging](docs/pairs.en.md) |
-| Run any of 89 calculations from the terminal or MCP | [Tool reference](docs/tools.en.md) · [One request per tool](examples/calls.json) |
+| Run any of 90 calculations from the terminal or MCP | [Tool reference](docs/tools.en.md) · [One request per tool](examples/calls.json) |
 | Build a causal price strategy | [11 strategies, 10 indicators and 4 streaming classes](docs/signals.en.md) |
 | Allocate risk, trade a pair, rotate holdings or cap turnover | [Multi-asset guide](docs/portfolio.en.md) |
 | Account for costs, select parameters, assess overfitting | [Replay equations and evaluation protocol](docs/research.en.md) · [Lab](examples/lab.py) |

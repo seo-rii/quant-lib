@@ -358,6 +358,8 @@ def spa(differences, block=5, samples=199, seed=42, indices=None):
         recentered=retained,
         samples=len(simulated),
         nobs=len(differences),
+        # Few expected blocks understate the bootstrap error and over-reject.
+        expected_blocks=len(differences) / block if indices is None else None,
     )
 
 

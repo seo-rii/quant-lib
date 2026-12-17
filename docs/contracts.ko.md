@@ -3,8 +3,10 @@
 
 |정책|Python|C++|
 |---|---|---|
-|EMA 초기값|최초 창 SMA, 이전 None|첫 관측값|
-|평균회귀 기준|현재 포함|직전 창|
+|EMA 초기값|최초 창 SMA, 이전 None|`Ema`는 첫 관측값, `SeededEma`는 Python과 같음|
+|평균회귀 기준|현재 포함|기본은 직전 창, `include_current=true`이면 Python과 같음|
+|모멘텀 무반응 구간|`threshold`|`Momentum(lag, threshold)`, 기본 0|
+|호가 계획 가격|임의 틱, 십진 계산|정수 틱, `long double`|
 |변동성 비중|로그수익률·모집단 표준편차|단순수익률·표본 표준편차|
 |지정가 거래 방향|대기 주문 방향|공격 주문 부호|
 |미체결 VWAP|None|0|
@@ -29,7 +31,7 @@ def aggressor(resting, size):
 assert aggressor("buy", 3) == -3
 ```
 
-Python EMA에 맞추려면 C++ Ema 새 객체에 최초 창의 평균을 먼저 주고 이후 관측값을 넣습니다. 틱은 호가 단위와 승수로 현금액으로 환산합니다. 미체결 VWAP는 평균 전에 결측으로 변환하세요. 정책이 일치할 때만 같은 입력의 값을 대조합니다. 난수 생성기가 다르면 공통 추출값을 제공하거나 분포를 비교합니다. [C++ 소스](../cpp/apthq.hpp) · [Python](../apthq/indicators.py)
+Python EMA에 맞추려면 `SeededEma`를 쓰거나, C++ Ema 새 객체에 최초 창의 평균을 먼저 주고 이후 관측값을 넣습니다. [`tests/test_cpp_parity.py`](../tests/test_cpp_parity.py)는 g++가 있으면 [`cpp/parity.cpp`](../cpp/parity.cpp)를 컴파일해 같은 입력에서 `SeededEma`, `Momentum`, `Reversion`, `fair_value`, `quote_plan`을 Python과 대조합니다. 틱은 호가 단위와 승수로 현금액으로 환산합니다. 미체결 VWAP는 평균 전에 결측으로 변환하세요. 정책이 일치할 때만 같은 입력의 값을 대조합니다. 난수 생성기가 다르면 공통 추출값을 제공하거나 분포를 비교합니다. [C++ 소스](../cpp/apthq.hpp) · [Python](../apthq/indicators.py)
 
 ## 수치 경계 재현
 

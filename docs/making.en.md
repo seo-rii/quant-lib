@@ -40,7 +40,7 @@ Pass a chronological list of dictionaries. Every event has `kind` and a finite p
 | kind | Additional inputs | Effect |
 |---|---|---|
 | `place` | `id`, `side`, `price`, `units`, `ahead` | Enter a resting buy below mid or sell above mid. Supply a unique nonempty string ID, positive integer units and nonnegative integer quantity already ahead. Allow one active order per side and price. |
-| `trade` | `side`, `price`, `units` | Report positive traded units on the **resting** side. A sell hitting a bid is `side="buy"`. At the matching level, consume ahead first and fill up to our remaining units. Only trades at exactly that price count. A print through a worse price is not inferred as a fill, so restate it at our price when the venue would have filled us. |
+| `trade` | `side`, `price`, `units` | Report positive traded units on the **resting** side. A sell hitting a bid is `side="buy"`. At the matching level, consume ahead first and fill up to our remaining units. By default only trades at exactly that price count. With `trade_through=True` a print at a worse price is taken to have passed our better-priced orders on that side first. Starting from the best price, each consumes its queue ahead and then fills at its own price. The historical record held no such order, so these fills are an assumption. |
 | `reduce` | `side`, `price`, `units` | By default remove up to floor(units × cancel_fraction) from external quantity ahead. This never creates a fill. |
 | `cancel` | `id` | Remove the unfilled remainder of an active order. Replacement requires a fresh ID and queue estimate. |
 | `mark` | — | Update valuation only. |
@@ -129,6 +129,30 @@ assert abs(models["conditional"]["net"] + 6.041) < 1e-10
 Freeze this table. Score current mid, size-weighted mid and mid plus estimated change on **identical decision rows** from train through N − 1 − lag − horizon. The target is the mid at i + horizon, including unchanged prices. Compare with [Gould and Bonart's next price movement](https://arxiv.org/abs/1512.03492) and [Stoikov's limiting expected mid](https://doi.org/10.2139/ssrn.2970694), which use different targets.
 
 MAE includes all decisions. Directional accuracy divides correct signs by nonzero forecasts of change. A flat realized price counts as a miss for a nonzero prediction. Independently trade one unit in each forecast direction at i + lag and reverse at i + lag + horizon. Buys pay the ask and sales receive the bid. Each side pays `fee_bps`. Overlapping trades are separate diagnostics with no portfolio or capital limits. In the example, the conditional signal predicts both directions correctly, yet two delayed round trips lose 6 plus 0.041 in fees. This small fixture checks timing and spread costs.
+
+## Micro-price adjustment table
+
+```python
+import random
+
+from apthq.making import micro_price
+
+rng = random.Random(4)
+bid, quotes = 1000, []
+for _ in range(4000):
+    x, y = rng.randrange(1, 40), rng.randrange(1, 40)
+    quotes.append({"bid": bid, "ask": bid + 1, "bid_size": x, "ask_size": y})
+    if rng.random() < 0.3:
+        bid += 1 if rng.random() < x / (x + y) else -1
+table = micro_price(quotes)
+low, high = table["states"][0], table["states"][-1]
+assert low["adjustment"] < 0 < high["adjustment"]
+assert abs(low["adjustment"] + high["adjustment"]) < 1e-9
+```
+
+`micro_price(quotes, tick=1, bins=5, max_spread=3, terms=6)` takes 2–10,000 best quotes in the `book_forecast` format (2,048 in the tool). A state is the spread in ticks and the bin of the bid share x/(x+y). Transitions touching a spread above `max_spread` ticks are dropped. Count transitions with an unchanged mid as Q, transitions with a changed mid as R₂ and the expected change as R₁K. Solve G₁ = (I − Q)⁻¹R₁K and B = (I − Q)⁻¹R₂, then `adjustment` = G₁ + BG₁ + … up to `terms` terms. `first_adjustment` is G₁. `last_term` is the largest absolute value of the final term, so a value near zero means convergence. Every transition is also counted with the bin index reflected and the sign flipped, so bins i and bins − 1 − i differ only in sign. Add `adjustment` to the mid.
+
+The table is fitted on the whole sample, so scoring it on the same rows is optimistic. Fit on an earlier part and apply it later, or read it next to the out-of-sample comparison in `book_forecast`. [Stoikov (2018)](https://ideas.repec.org/a/taf/quantf/v18y2018i12p1959-1966.html) reports that this estimator predicts short-term prices better than the mid and the weighted mid. Only the abstract was read and the paper's tables were not reproduced. Values in rarely visited states are noisy, so check `count`. A visited state that never leads to a mid change raises an error.
 
 ## Estimate first-event probabilities
 

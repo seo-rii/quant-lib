@@ -141,6 +141,22 @@ public:
     }
 };
 
+// Python EMA convention: arithmetic mean over the first span values, empty before.
+class SeededEma {
+    std::size_t span_, count_ = 0;
+    Real alpha_, value_ = 0;
+public:
+    explicit SeededEma(int span) : span_(detail::period(span)), alpha_(2 / (span_ + 1.0L)) {}
+    std::optional<Real> push(Real x) {
+        detail::finite(x);
+        ++count_;
+        const Real weight = count_ <= span_ ? 1 / static_cast<Real>(count_) : alpha_;
+        value_ = weight == 1 ? x : value_ + weight * (x - value_);
+        if (count_ < span_) return std::nullopt;
+        return detail::finite(value_);
+    }
+};
+
 // https://ibkrcampus.com/campus/glossary-terms/volume-weighted-average-price-vwap/
 class Vwap {
     Real volume_ = 0, average_ = 0;
@@ -160,16 +176,22 @@ public:
 
 // Sign of price change over a fixed horizon. Adapted from the momentum idea:
 // https://www.aqr.com/insights/datasets/time-series-momentum-original-paper-data
+// threshold is a decimal dead band on the simple return, as in Python momentum().
 class Momentum {
     std::size_t lag_;
+    Real threshold_;
     std::deque<Real> prices_;
 public:
-    explicit Momentum(int lag) : lag_(detail::period(lag)) {}
+    explicit Momentum(int lag, Real threshold = 0)
+        : lag_(detail::period(lag)), threshold_(detail::finite(threshold)) {
+        detail::require(threshold >= 0, "negative threshold");
+    }
     int push(Real price) {
         detail::positive(price);
         int side = 0;
         if (prices_.size() == lag_) {
-            side = detail::sign(price - prices_.front());
+            const Real old = prices_.front(), move = price - old;
+            if (std::abs(move) > threshold_ * old) side = detail::sign(move);
             prices_.pop_front();
         }
         prices_.push_back(price);
@@ -217,24 +239,29 @@ public:
 
 // Fade deviations from prior observations. May also be applied to a spread.
 // Band idea: https://chartschool.stockcharts.com/table-of-contents/technical-indicators-and-overlays/technical-overlays/bollinger-bands
+// include_current scores x against a window that already holds it, as in
+// Python reversion(). The default scores x against the window before it.
 class Reversion {
     Window prior_;
     Real entry_, exit_;
+    bool current_;
     int side_ = 0;
 public:
-    Reversion(int width, Real entry = 2, Real exit = 0.5L)
-        : prior_(width), entry_(detail::positive(entry)), exit_(detail::finite(exit)) {
+    Reversion(int width, Real entry = 2, Real exit = 0.5L, bool include_current = false)
+        : prior_(width), entry_(detail::positive(entry)), exit_(detail::finite(exit)),
+          current_(include_current) {
         detail::require(width >= 2 && exit >= 0 && exit < entry, "invalid reversion parameters");
     }
     int push(Real x) {
         detail::finite(x);
+        if (current_) prior_.push(x);
         if (prior_.ready()) {
             const Real z = prior_.z(x);
             if (z >= entry_) side_ = -1;
             else if (z <= -entry_) side_ = 1;
             else if (side_ * z >= -exit_) side_ = 0;
         }
-        prior_.push(x);
+        if (!current_) prior_.push(x);
         return side_;
     }
 };
@@ -387,6 +414,152 @@ inline Real order_flow(const Quote& prev, const Quote& now) {
     if (now.ask().ticks <= prev.ask().ticks) flow -= now.ask().size;
     if (now.ask().ticks >= prev.ask().ticks) flow += prev.ask().size;
     return flow;
+}
+
+namespace detail {
+inline void validate_side(const std::vector<Level>& side, bool bid) {
+    Units prev = 0;
+    for (auto level : side) {
+        validate(level);
+        require(!prev || (bid ? level.ticks < prev : level.ticks > prev),
+                "levels must be unique and best first");
+        prev = level.ticks;
+    }
+}
+}  // namespace detail
+
+// Reference prices from one book, best level first. wall_mid averages the
+// largest level per side, nearest the touch on ties. filtered_mid averages the
+// best level per side holding at least min_units. The wall and take, clear,
+// make ideas generalize the public write-up
+// https://github.com/HendrikMS/imc-prosperity-3 (README read online, no code copied).
+struct FairValue {
+    Real mid, weighted_mid, wall_mid;
+    Units wall_bid, wall_ask;
+    std::optional<Real> filtered_mid;
+};
+
+inline FairValue fair_value(const std::vector<Level>& bids, const std::vector<Level>& asks,
+                            Units min_units = 1) {
+    detail::validate_side(bids, true);
+    detail::validate_side(asks, false);
+    detail::require(!bids.empty() && !asks.empty() && bids[0].ticks < asks[0].ticks,
+                    "two nonempty uncrossed sides required");
+    detail::require(min_units >= 1, "min_units must be positive");
+    const auto wall = [](const std::vector<Level>& side) {
+        Level best = side[0];
+        for (auto level : side) if (level.size > best.size) best = level;
+        return best.ticks;
+    };
+    const auto kept = [&](const std::vector<Level>& side) -> std::optional<Units> {
+        for (auto level : side) if (level.size >= min_units) return level.ticks;
+        return std::nullopt;
+    };
+    const Level b = bids[0], a = asks[0];
+    FairValue f{};
+    f.mid = (static_cast<Real>(a.ticks) + b.ticks) / 2;
+    f.weighted_mid = (static_cast<Real>(a.ticks) * b.size + static_cast<Real>(b.ticks) * a.size)
+                     / (static_cast<Real>(b.size) + a.size);
+    f.wall_bid = wall(bids);
+    f.wall_ask = wall(asks);
+    f.wall_mid = (static_cast<Real>(f.wall_bid) + f.wall_ask) / 2;
+    const auto kb = kept(bids), ka = kept(asks);
+    if (kb && ka) f.filtered_mid = (static_cast<Real>(*kb) + *ka) / 2;
+    return f;
+}
+
+enum class OrderKind { take, clear, make };
+struct PlanOrder {
+    bool buy;
+    OrderKind kind;
+    Units ticks, quantity;
+};
+struct QuoteRule {
+    Real take_edge = 0, make_edge = 1, skew = 0;
+    std::optional<Units> clear, quote_size;
+};
+struct QuotePlan {
+    Real reference = 0;
+    std::vector<PlanOrder> orders;
+    std::optional<PlanOrder> bid, ask;
+    Units buy_quantity = 0, sell_quantity = 0;
+};
+
+// Take mispriced depth, flatten excess inventory at fair, then quote inside the
+// book. Prices are integer ticks and fair is in ticks. The reference is
+// fair - skew * position. Buys never exceed limit - position and sells never
+// exceed limit + position, whatever fills. Mirrors Python quote_plan with tick 1.
+// Edges and fair use long double, so keep them exactly representable.
+inline QuotePlan quote_plan(std::vector<Level> bids, std::vector<Level> asks, Real fair,
+                            Units position, Units limit, QuoteRule rule = {}) {
+    detail::validate_side(bids, true);
+    detail::validate_side(asks, false);
+    detail::require(bids.empty() || asks.empty() || bids[0].ticks < asks[0].ticks,
+                    "uncrossed book required");
+    detail::require(limit >= 1 && position >= -limit && position <= limit,
+                    "position must lie within a positive limit");
+    detail::positive(fair);
+    detail::require(detail::finite(rule.take_edge) >= 0 && detail::finite(rule.make_edge) >= 0
+                    && detail::finite(rule.skew) >= 0, "negative edge or skew");
+    detail::require(!rule.clear || (*rule.clear >= 0 && *rule.clear <= limit),
+                    "clear must lie in 0..limit");
+    detail::require(!rule.quote_size || *rule.quote_size >= 1, "quote_size must be positive");
+    QuotePlan plan;
+    plan.reference = fair - rule.skew * position;
+    Units room_buy = limit - position, room_sell = limit + position;
+    const auto hit = [&](bool buy, OrderKind kind, Real anchor, Real edge, Units cap) {
+        auto& book = buy ? asks : bids;
+        Units& room = buy ? room_buy : room_sell;
+        for (auto& level : book) {
+            if (!level.size) continue;
+            const Real gain = buy ? anchor - level.ticks : level.ticks - anchor;
+            const Units units = std::min({level.size, room, cap});
+            if (gain < edge || (kind == OrderKind::take && gain <= 0) || units <= 0) break;
+            plan.orders.push_back({buy, kind, level.ticks, units});
+            level.size -= units;
+            room -= units;
+            cap -= units;
+        }
+    };
+    hit(true, OrderKind::take, plan.reference, rule.take_edge, room_buy);
+    hit(false, OrderKind::take, plan.reference, rule.take_edge, room_sell);
+    Units expected = position;
+    for (const auto& o : plan.orders) expected += o.buy ? o.quantity : -o.quantity;
+    if (rule.clear && expected > *rule.clear)
+        hit(false, OrderKind::clear, fair, 0, expected - *rule.clear);
+    else if (rule.clear && expected < -*rule.clear)
+        hit(true, OrderKind::clear, fair, 0, -*rule.clear - expected);
+    const auto post = [&](bool buy) -> std::optional<PlanOrder> {
+        const int sign = buy ? 1 : -1;
+        const Real raw = plan.reference - sign * rule.make_edge;
+        Real price = buy ? std::floor(raw) : std::ceil(raw);
+        // A zero edge on a grid reference would put both quotes at one price.
+        if (price == plan.reference) price -= sign;
+        // Step one tick ahead of the best resting level only when it leaves more
+        // edge than required. Stay one tick inside the remaining opposite quotes.
+        for (auto level : buy ? bids : asks) {
+            if (!level.size) continue;
+            if (sign * (price - level.ticks) > 0) price = level.ticks + sign;
+            break;
+        }
+        for (auto level : buy ? asks : bids) {
+            if (!level.size) continue;
+            const Real inside = level.ticks - sign;
+            price = buy ? std::min(price, inside) : std::max(price, inside);
+            break;
+        }
+        Units& room = buy ? room_buy : room_sell;
+        const Units units = rule.quote_size ? std::min(room, *rule.quote_size) : room;
+        if (units <= 0 || price <= 0) return std::nullopt;
+        room -= units;
+        const PlanOrder order{buy, OrderKind::make, static_cast<Units>(price), units};
+        plan.orders.push_back(order);
+        return order;
+    };
+    plan.bid = post(true);
+    plan.ask = post(false);
+    for (const auto& o : plan.orders) (o.buy ? plan.buy_quantity : plan.sell_quantity) += o.quantity;
+    return plan;
 }
 
 // Signed order toward desired units, respecting inventory and lot constraints.

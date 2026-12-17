@@ -76,6 +76,7 @@ def replay(
     fee_bps=0.0,
     slippage_bps=0.0,
     borrow_bps=0.0,
+    financing_bps=0.0,
     gross_limit=1.0,
     long_only=False,
     liquidate=True,
@@ -93,7 +94,7 @@ def replay(
     """
     if type(lag) is not int or lag < 0:
         raise ValueError("lag must be a nonnegative integer")
-    if min(_numbers([fee_bps, slippage_bps, borrow_bps, gross_limit, band])) < 0:
+    if min(_numbers([fee_bps, slippage_bps, borrow_bps, financing_bps, gross_limit, band])) < 0:
         raise ValueError("costs, band and gross_limit must be nonnegative")
     market = [_numbers(row) for row in prices]
     path = [_numbers(row) for row in targets]
@@ -119,7 +120,7 @@ def replay(
     zero = [0.0] * size
     before = zero
     equity, changes, turnover, exposures = [1.0], [], [], []
-    fees = slip = impact = financing = 0.0
+    fees = slip = impact = financing = funding = 0.0
     bankrupt = None
     for t in range(n - 1):
         if bankrupt is not None:
@@ -137,12 +138,21 @@ def replay(
             else:
                 # Costs or drift lifted exposure above the limit. Trim to the
                 # limit only, so the band still suppresses the full rebalance.
-                goal = [x * (gross_limit / held) for x in before]
-                trade = held - gross_limit
+                # The trim pays its own cost, so repeat until that is absorbed.
+                paid = 0.0
+                for _ in range(8):
+                    keep = max(0.0, gross_limit * (1 - paid) / held)
+                    goal = [x * keep for x in before]
+                    trade = held * (1 - keep)
+                    paid = trade * (slippage_bps / 10000) + sum(
+                        _fill_cost((x - y for x, y in zip(goal, before)), equity[-1], params)
+                    )
         commission, moving = _fill_cost(
             (x - y for x, y in zip(goal, before)), equity[-1], params
         )
         carry = borrow_bps / 10000 * math.fsum(max(-x, 0) for x in goal)
+        # Net exposure above one is bought with borrowed cash.
+        interest = financing_bps / 10000 * max(0.0, math.fsum(goal) - 1)
         after = [x * (q / p) for x, p, q in zip(goal, market[t], market[t + 1])]
         pnl = math.fsum(y - x for x, y in zip(goal, after))
         if liquidate and t == n - 2:
@@ -152,15 +162,16 @@ def replay(
             moving += close_impact
         spread = trade * (slippage_bps / 10000)
         expense = commission + moving + spread
-        if not math.isfinite(expense + carry):
+        if not math.isfinite(expense + carry + interest):
             raise ValueError("non-finite costs")
-        change = max(-1.0, pnl - expense - carry)
+        change = max(-1.0, pnl - expense - carry - interest)
         if not math.isfinite(pnl) or not math.isfinite(trade):
             raise ValueError("non-finite path")
         fees += equity[-1] * commission
         impact += equity[-1] * moving
         slip += equity[-1] * spread
         financing += equity[-1] * carry
+        funding += equity[-1] * interest
         changes.append(change)
         equity.append(equity[-1] * (1 + change))
         exposures.append(goal)
@@ -178,6 +189,7 @@ def replay(
         slippage_cost=slip,
         impact_cost=impact,
         borrow_cost=financing,
+        financing_cost=funding,
         bankrupt_at=bankrupt,
     )
     return {
