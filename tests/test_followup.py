@@ -216,6 +216,13 @@ class Followup(unittest.TestCase):
         up = [{"bid": 10 + i, "ask": 11 + i, "bid_size": 9, "ask_size": 1} for i in range(6)]
         steps = micro_price(up, bins=2, terms=1)["states"]
         self.assertEqual([row["adjustment"] for row in steps], [-1.0, 1.0])
+        # Balanced sizes put each move and its mirror in one bin, so the drift cancels.
+        even = [
+            {"bid": 100 + i, "ask": 101 + i, "bid_size": 5, "ask_size": 5} for i in range(4)
+        ]
+        for bins in (5, 1):
+            flat = micro_price(even, bins=bins)["states"]
+            self.assertEqual([row["adjustment"] for row in flat], [0.0])
         frozen = [{"bid": 10, "ask": 11, "bid_size": 5, "ask_size": 5}] * 5
         wide = [{"bid": 10 + i, "ask": 15 + i, "bid_size": 5, "ask_size": 5} for i in range(5)]
         for bad in (

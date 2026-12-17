@@ -623,6 +623,7 @@ def micro_price(quotes, tick=1.0, bins=5, max_spread=3, terms=6):
     jump = [[0] * size for _ in range(size)]
     drift = [0] * size
     visits = [0] * size
+    moved = False
     for (m0, s0, r0), (m1, s1, r1) in zip(seen, seen[1:]):
         if s0[0] > max_spread or s1[0] > max_spread:
             continue
@@ -632,9 +633,11 @@ def micro_price(quotes, tick=1.0, bins=5, max_spread=3, terms=6):
             if move:
                 jump[i][j] += 1
                 drift[i] += move
+                moved = True
             else:
                 stay[i][j] += 1
-    if not any(drift):
+    # Mirrored moves can cancel the drift of a state, so test for any jump instead.
+    if not moved:
         raise ValueError("the mid never changes within max_spread")
     live = [i for i in range(size) if visits[i]]
     order = {i: k for k, i in enumerate(live)}
