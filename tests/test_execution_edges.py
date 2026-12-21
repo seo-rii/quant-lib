@@ -3,7 +3,7 @@
 import math
 import unittest
 
-from apthq.execution import replay_book, target_order
+from apthq.execution import quote_plan, replay_book, target_order
 from apthq.making import book_forecast, competing_events, passive_replay
 from apthq.pricing import position_size
 from apthq.signals import breakout
@@ -52,6 +52,24 @@ class QuantityTests(unittest.TestCase):
         for final in [12, float("12.0000000000000001")]:
             self.assertEqual(breakout([10, 11, 12, final], 3), [0] * 4)
         self.assertEqual(breakout([1000, 1100, 1200, 1201], 3)[-1], 1)
+
+
+class QuotePlanTests(unittest.TestCase):
+    def test_reject_off_grid_prices_on_either_side_at_any_depth(self):
+        for bids, asks in (
+            ([[98.5, 1]], []),
+            ([], [[101.5, 1]]),
+            ([[99, 1], [98.5, 1]], [[101, 1]]),
+            ([[99, 1]], [[101, 1], [101.5, 1]]),
+        ):
+            with self.subTest(bids=bids, asks=asks), self.assertRaisesRegex(ValueError, "tick"):
+                quote_plan(bids, asks, 100, 0, 10)
+
+    def test_decimal_ticks_allow_a_fair_value_between_ticks(self):
+        plan = quote_plan([[99.8, 1]], [[100.2, 1]], 100.05, 0, 10, make_edge=0.05, tick=0.1)
+        self.assertEqual((plan["bid"]["price"], plan["ask"]["price"]), (99.9, 100.1))
+        with self.assertRaisesRegex(ValueError, "tick"):
+            quote_plan([[99.85, 1]], [[100.2, 1]], 100.05, 0, 10, tick=0.1)
 
 
 def replay_cancels(ahead, quantities, **options):

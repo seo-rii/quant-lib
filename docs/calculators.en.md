@@ -35,7 +35,7 @@ Each level is [positive price, positive integer units]. Sort bids strictly desce
 
 `fair_value(bids, asks, min_units=1)` derives four reference prices from one book. `mid` averages the touch and `weighted_mid` weights it by top size. `wall_mid` averages the largest resting level on each side, nearest the touch on ties. `filtered_mid` averages the best level per side holding at least `min_units` and is null when a side has none. Use the [book forecast comparison](making.en.md) to see which one explains later prices.
 
-`quote_plan(bids, asks, fair, position, limit, take_edge=0, make_edge=1, tick=1, skew=0, clear=None, quote_size=None)` builds an ordered list. The reference is fair − skew × position.
+`quote_plan(bids, asks, fair, position, limit, take_edge=0, make_edge=1, tick=1, skew=0, clear=None, quote_size=None)` builds an ordered list. Every bid and ask at every level must be an exact multiple of `tick`. An off-grid price raises `ValueError` before any orders are planned. The reference is fair − skew × position and may fall between ticks.
 
 1. **take** — hit opposite levels, nearest first, that beat the reference by at least `take_edge` and by more than zero.
 2. **clear** — with `clear` set and expected inventory beyond it after step 1, unwind the excess at levels at or above fair for sells, at or below for buys. Skew is not applied here.

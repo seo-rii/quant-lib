@@ -270,8 +270,9 @@ def quote_plan(
 ):
     """Take mispriced depth, flatten excess inventory at fair, then quote inside the book.
 
-    The reference is fair - skew * position. Total buys never exceed limit - position
-    and total sells never exceed limit + position, whatever fills. No fill is predicted.
+    Every book price must lie on the tick grid. The reference is fair - skew * position.
+    Total buys never exceed limit - position and total sells never exceed limit + position,
+    whatever fills. No fill is predicted.
     """
     _book_side(bids, True)
     _book_side(asks, False)
@@ -283,6 +284,9 @@ def quote_plan(
         raise ValueError("positive fair value and nonnegative edges and skew required")
     if _numbers([tick])[0] <= 0:
         raise ValueError("tick must be positive")
+    step = _execution_money(tick)
+    if any(_execution_money(px) % step for side in (bids, asks) for px, _ in side):
+        raise ValueError("all bid and ask prices must lie on the tick grid")
     if clear is not None and (type(clear) is not int or not 0 <= clear <= limit):
         raise ValueError("clear must be an integer inventory level in 0..limit")
     if quote_size is not None and (type(quote_size) is not int or quote_size < 1):

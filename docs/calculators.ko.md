@@ -35,7 +35,7 @@ assert ledger["position"] == 0 and ledger["cash"] == 996
 
 `fair_value(bids, asks, min_units=1)`는 호가 한 장에서 기준가격 네 가지를 구합니다. `mid`는 최우선 호가의 중간, `weighted_mid`는 최우선 잔량 가중 중간입니다. `wall_mid`는 양쪽에서 잔량이 가장 큰 호가의 중간입니다. 잔량이 같으면 최우선에 가까운 쪽을 씁니다. `filtered_mid`는 잔량이 `min_units` 이상인 가장 좋은 호가의 중간이고 한쪽에 그런 호가가 없으면 null입니다. 어느 값이 이후 가격을 더 잘 설명하는지는 [호가 예측 비교](making.ko.md)로 확인하세요.
 
-`quote_plan(bids, asks, fair, position, limit, take_edge=0, make_edge=1, tick=1, skew=0, clear=None, quote_size=None)`는 주문 목록을 순서대로 만듭니다. 기준가는 fair − skew × position입니다.
+`quote_plan(bids, asks, fair, position, limit, take_edge=0, make_edge=1, tick=1, skew=0, clear=None, quote_size=None)`는 주문 목록을 순서대로 만듭니다. 매수·매도 호가의 모든 가격은 `tick`의 정수배여야 합니다. 한 가격이라도 틱에 맞지 않으면 주문을 만들기 전에 `ValueError`를 냅니다. 기준가는 fair − skew × position이며 틱 사이에 있어도 됩니다.
 
 1. **take** — 기준가보다 `take_edge` 이상 유리하고 차이가 0보다 큰 상대 호가를 가까운 것부터 체결합니다.
 2. **clear** — `clear`를 지정했고 위 체결 후 예상 보유량의 절댓값이 `clear`를 넘으면 초과분을 fair 이상(매도) 또는 이하(매수)의 호가에 정리합니다. 여기에는 skew를 적용하지 않습니다.
