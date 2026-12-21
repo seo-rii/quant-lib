@@ -37,8 +37,46 @@ def _fill_cost(orders, equity, params):
         amount = abs(order)
         fee += amount * (buy if order > 0 else sell)
         if rates[i] and amount:
-            impact += amount * (rates[i] / 10000) * math.sqrt(amount * equity / liquidity[i])
+            ratio = amount * equity / liquidity[i]
+            # A full-position ADV ratio may overflow even when its root is finite.
+            root = (
+                math.sqrt(ratio)
+                if math.isfinite(ratio)
+                else math.sqrt(amount) * math.sqrt(equity) / math.sqrt(liquidity[i])
+            )
+            impact += amount * (rates[i] / 10000) * root
     return fee, impact
+
+
+def _trim_fraction(before, held, limit, equity, params, slippage_bps):
+    """Smallest proportional sale or cover that meets the post-cost gross limit."""
+    fee, impact = _fill_cost((-x for x in before), equity, params)
+    # Closing fraction f costs f times the full linear costs and f**1.5 times
+    # the full impact. Rearrange held * (1 - f) <= limit * (1 - costs).
+    excess = held - limit
+    linear = held - limit * (fee + held * (slippage_bps / 10000))
+    curved = limit * impact
+    if not math.isfinite(linear) or not math.isfinite(curved):
+        raise ValueError("non-finite trim costs")
+    if linear <= 0:
+        return 1.0
+    if not curved:
+        return min(1.0, excess / linear)
+
+    # f * (linear - curved * sqrt(f)) is concave. Search only its rising
+    # part, since even a feasible partial sale may cost too much at full size.
+    low = 0.0
+    high = min(1.0, (2 / 3) * linear / curved) ** 2
+    if high * (linear - curved * math.sqrt(high)) < excess:
+        # No solvent trim exists. Close and let replay account for bankruptcy.
+        return 1.0
+    while math.nextafter(low, high) < high:
+        mid = (low + high) / 2
+        if mid * (linear - curved * math.sqrt(mid)) >= excess:
+            high = mid
+        else:
+            low = mid
+    return high
 
 
 def trade_cost(
@@ -136,17 +174,11 @@ def replay(
             if held <= gross_limit + 1e-12:
                 goal, trade = before, 0.0
             else:
-                # Costs or drift lifted exposure above the limit. Trim to the
-                # limit only, so the band still suppresses the full rebalance.
-                # The trim pays its own cost, so repeat until that is absorbed.
-                paid = 0.0
-                for _ in range(8):
-                    keep = max(0.0, gross_limit * (1 - paid) / held)
-                    goal = [x * keep for x in before]
-                    trade = held * (1 - keep)
-                    paid = trade * (slippage_bps / 10000) + sum(
-                        _fill_cost((x - y for x, y in zip(goal, before)), equity[-1], params)
-                    )
+                trim = _trim_fraction(
+                    before, held, gross_limit, equity[-1], params, slippage_bps
+                )
+                goal = [x * (1 - trim) for x in before]
+                trade = math.fsum(abs(x - y) for x, y in zip(goal, before))
         commission, moving = _fill_cost(
             (x - y for x, y in zip(goal, before)), equity[-1], params
         )

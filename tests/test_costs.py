@@ -156,6 +156,75 @@ class ReplayCostTests(unittest.TestCase):
         self.assertAlmostEqual(result["turnover"][1], 0.5 / 0.995)
         self.assertAlmostEqual(result["equity"][-1], 0.99)
 
+    def test_band_trim_pays_large_linear_cost_once(self):
+        result = backtest([1] * 5, [1] * 5, lag=0, band=0.2, fee_bps=500, liquidate=False)
+        # After entry the holding is 1 / 0.95. Each unit sold costs 0.05.
+        self.assertAlmostEqual(result["turnover"][1], (1 / 0.95 - 1) / 0.95, places=14)
+        self.assertEqual(result["turnover"][2:], [0, 0])
+        self.assertEqual(result["stats"]["trade_bars"], 2)
+
+    def test_band_trim_accounts_for_each_side_and_impact(self):
+        result = replay(
+            [[1, 1]] * 5,
+            [[0.6, -0.4]] * 5,
+            lag=0,
+            band=0.5,
+            buy_fee_bps=1000,
+            sell_fee_bps=500,
+            slippage_bps=100,
+            adv=[0.6, 0.4],
+            impact_bps_at_adv=[1000, 2000],
+            liquidate=False,
+        )
+        # With flat marks the positions return to the original proportions
+        # as soon as the cost of the trim has been deducted.
+        growth = 1 + result["returns"][1]
+        for weight, target in zip(result["weights"][1], (0.6, -0.4)):
+            self.assertAlmostEqual(weight / growth, target, places=12)
+        self.assertEqual(result["turnover"][2:], [0, 0])
+
+    def test_band_trim_uses_smaller_solution_when_full_exit_is_too_expensive(self):
+        result = backtest(
+            [1, 25, 25, 25],
+            [0.5, 0.95, 0.95, 0.95],
+            lag=0,
+            band=0.1,
+            gross_limit=0.95,
+            impact_bps_at_adv=5000,
+            liquidate=False,
+        )
+        self.assertLess(result["turnover"][1], 0.05)
+        self.assertAlmostEqual(result["weights"][1][0] / (1 + result["returns"][1]), 0.95)
+        self.assertEqual(result["turnover"][2], 0)
+
+    def test_band_trim_closes_when_no_solvent_reduction_meets_the_limit(self):
+        result = backtest(
+            [1] * 4,
+            [1] * 4,
+            lag=0,
+            band=0.2,
+            buy_fee_bps=500,
+            sell_fee_bps=10000,
+            liquidate=False,
+        )
+        self.assertEqual(result["stats"]["bankrupt_at"], 2)
+        self.assertEqual(result["weights"][1], [0])
+        self.assertAlmostEqual(result["turnover"][1], 1 / 0.95)
+
+    def test_band_trim_does_not_lose_impact_when_full_adv_ratio_overflows(self):
+        result = backtest(
+            [1, 25, 25, 25],
+            [0.5, 0.95, 0.95, 0.95],
+            lag=0,
+            band=0.1,
+            gross_limit=0.95,
+            impact_bps_at_adv=1e-152,
+            adv=1e-308,
+            liquidate=False,
+        )
+        self.assertAlmostEqual(result["weights"][1][0] / (1 + result["returns"][1]), 0.95)
+        self.assertEqual(result["turnover"][2], 0)
+
     def test_no_fill_no_cost_with_lag(self):
         result = backtest(
             [10, 20],
