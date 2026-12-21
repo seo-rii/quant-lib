@@ -31,6 +31,8 @@ assert len(path["rows"]) == 180 and len(path["targets"]) == 300
 3. Each simulation draws two independent, driftless Gaussian walks in log space and repeats both regressions at the same sample size. `pvalue` = (1 + number of simulated statistics ≤ observed) / (1 + simulations). `critical_05` is the order statistic at floor(0.05 × (simulations + 1)), counted from 1. Prefer the p-value for ties. Use 19–1,999 simulations, with F × simulations ≤ 2 million. The reference is specific to this null. Serial correlation, non-Gaussian shocks, trends, searching many pairs or a break can distort interpretation. The diagnostic neither chooses a pair nor gates the replay.
 4. `pair_path` returns `targets` aligned to the full series, zero during formation. `rows[i]` describes the observation at F+i. Enter against z when |z| ≥ entry (default 2), exit when the deviation shrinks to exit (default 0.5) or crosses through the center. A reversal closes first. Each target is recalculated using the current hedge, so turnover includes changes of β. Require 0 ≤ exit < entry.
 
+With `lags > 0`, `engle_granger` raises `ValueError` if the lagged residual level and changes are linearly dependent within numerical precision. Repeating prices can cause this. Check the data for repeated sequences and consider fewer lags.
+
 | Method | Hedge and score at t |
 | --- | --- |
 | `ratio` | Baseline β = 1. Center and scale the log ratio by formation mean and sample SD. |

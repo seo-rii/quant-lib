@@ -29,6 +29,25 @@ class PairTests(unittest.TestCase):
         self.assertAlmostEqual(scaled["statistic"], fit["statistic"])
         self.assertAlmostEqual(scaled["intercept"], fit["intercept"] + math.log(3))
 
+    def test_augmented_fit_rejects_dependent_lags_in_any_price_unit(self):
+        # The centered residuals repeat every three bars, so
+        # 3 e[t] = 2 Δe[t] + Δe[t-1] and the three regressors are dependent.
+        x = [1, 2] * 12
+        for unit in (1, 100, 1000):
+            with self.subTest(unit=unit), self.assertRaisesRegex(ValueError, "degenerate"):
+                engle_granger([unit, 1.02 * unit, 1.03 * unit] * 8, x, 99, lags=2)
+        # The five-bar cycle also makes the level dependent on its four changes.
+        with self.assertRaisesRegex(ValueError, "degenerate"):
+            engle_granger([20, 21, 22, 23, 24] * 12, [1, 2, 3] * 20, 19, lags=4)
+
+    def test_augmented_fit_preserves_full_rank_small_residuals(self):
+        sample = synthetic_pair("cointegrated", 120, 42)
+        x, y = sample["x"], sample["y"]
+        fit = engle_granger(y, x, 19, lags=4)
+        small = engle_granger([v**1e-6 for v in y], x, 19, lags=4)
+        self.assertAlmostEqual(small["statistic"], fit["statistic"], places=6)
+        self.assertEqual(small["pvalue"], fit["pvalue"])
+
     def test_residual_df_is_not_ols_slope_t(self):
         sample = synthetic_pair("independent", 64, 2)
         fit = engle_granger(**sample, simulations=39)

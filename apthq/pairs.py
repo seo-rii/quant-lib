@@ -60,11 +60,16 @@ def _pair_adf(e, dx, lags):
         a[i][k] = math.fsum(map(mul, cols[i], y))
     a[0][k + 1] = 1.0
     moment = [row[k] for row in a]
-    for col in range(k):
-        pivot = max(range(col, k), key=lambda i: abs(a[i][col]))
-        if abs(a[pivot][col]) <= 1e-300:
+    # In the remaining Gram block the diagonal entries are squared residual
+    # column norms. Eliminate the largest first so dependent lags do not amplify
+    # roundoff. Keeping the original indices preserves the coefficient order.
+    tolerance = k * math.ulp(max(a[i][i] for i in range(k)))
+    remaining = list(range(k))
+    while remaining:
+        col = max(remaining, key=lambda i: a[i][i])
+        if a[col][col] <= tolerance:
             raise ValueError("degenerate lagged residuals")
-        a[col], a[pivot] = a[pivot], a[col]
+        remaining.remove(col)
         for i in range(k):
             if i != col and a[i][col]:
                 f = a[i][col] / a[col][col]
