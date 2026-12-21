@@ -1,14 +1,26 @@
 # quant-lib
 
-[English](README.md) · [CLI와 MCP](docs/tools.ko.md) · [C++](docs/cpp.ko.md) · [실험 설계](docs/research.ko.md)
+[English](README.md) · [에이전트 스킬](SKILL.md) · [CLI와 MCP](docs/tools.ko.md) · [C++](docs/cpp.ko.md) · [실험 설계](docs/research.ko.md)
 
 시간순 가격과 주문 이벤트를 받아 매매 신호를 계산하고, 거래 비용을 반영한 성과와 후보 선택의 안정성을 평가하는 독립 라이브러리입니다. Python과 C++ 표준 라이브러리만 사용합니다. 예제 데이터는 합성 자료입니다.
 
 설치 패키지 이름은 `quant-lib`입니다. 기존 코드를 그대로 쓸 수 있게 Python 모듈과 CLI는 `apthq`, C++ 헤더는 `apthq.hpp`, 네임스페이스는 `apthq`를 유지합니다.
 
+## Codex 스킬로 사용하기
+
+저장소 루트가 [스킬](SKILL.md) 디렉터리입니다. 실행 파일과 라이브러리, 예제 데이터를 함께 사용할 수 있도록 저장소 전체를 복제하세요. Python 3.9 이상이면 패키지 설치나 MCP 서버 설정 없이 예제를 실행할 수 있습니다.
+
+```sh
+QL="${CODEX_HOME:-$HOME/.codex}/skills/quant-lib"
+git clone --depth 1 https://github.com/seo-rii/quant-lib.git "$QL"
+python3 -I -S -B "$QL/run.py" call experiment "@$QL/examples/experiment.json" --csv "$QL/examples/market.csv"
+```
+
+새 Codex 세션에서 `$quant-lib 내장 합성 데이터로 워크포워드 실험을 실행하고 네 검증 구간 전체의 순수익률과 최대 낙폭을 기준선과 비교해 줘.`라고 요청하세요.
+
 ## 처음 실행하기
 
-GitHub 접근 권한이 있는 환경에서 복제하세요. Python 3.9 이상이면 설치 없이 저장소 루트에서 실행할 수 있습니다.
+Python 3.9 이상이면 설치 없이 저장소 루트에서 실행할 수 있습니다.
 
 ```sh
 git clone https://github.com/seo-rii/quant-lib.git

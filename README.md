@@ -1,14 +1,26 @@
 # quant-lib
 
-[한국어](README.ko.md) · [CLI and MCP](docs/tools.en.md) · [C++](docs/cpp.en.md) · [Research design](docs/research.en.md)
+[한국어](README.ko.md) · [Agent Skill](SKILL.md) · [CLI and MCP](docs/tools.en.md) · [C++](docs/cpp.en.md) · [Research design](docs/research.en.md)
 
 A standalone library for turning time-ordered prices and order events into signals, simulating fills and costs, and measuring selection bias. It runs on the Python and C++ standard libraries. Examples use synthetic data.
 
 The distribution is named `quant-lib`. Existing Python imports and CLI commands use `apthq`. The C++ header remains `apthq.hpp` and the namespace is `apthq`.
 
+## Use as a Codex skill
+
+The repository root is the [skill](SKILL.md). Clone the whole repository so the launcher, library and examples stay together. Python 3.9+ is enough to run the example without installing packages or starting an MCP server.
+
+```sh
+QL="${CODEX_HOME:-$HOME/.codex}/skills/quant-lib"
+git clone --depth 1 https://github.com/seo-rii/quant-lib.git "$QL"
+python3 -I -S -B "$QL/run.py" call experiment "@$QL/examples/experiment.json" --csv "$QL/examples/market.csv"
+```
+
+In a new Codex session, try `$quant-lib Run the bundled synthetic walk-forward experiment. Compare net returns and maximum drawdown with the reference over all four test folds.`
+
 ## First run
 
-Clone with an account that has repository access. With Python 3.9+ you can run directly from the checkout.
+With Python 3.9+ you can run directly from a local checkout.
 
 ```sh
 git clone https://github.com/seo-rii/quant-lib.git

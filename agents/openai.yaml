@@ -1,0 +1,4 @@
+interface:
+  display_name: "Quant Lib"
+  short_description: "Backtest strategies and simulate trading costs offline"
+  default_prompt: "Use $quant-lib to run the bundled walk-forward experiment and compare net returns, drawdown, and final-fold execution costs."
