@@ -154,6 +154,8 @@ assert abs(low["adjustment"] + high["adjustment"]) < 1e-9
 
 The table is fitted on the whole sample, so scoring it on the same rows is optimistic. Fit on an earlier part and apply it later, or read it next to the out-of-sample comparison in `book_forecast`. [Stoikov (2018)](https://ideas.repec.org/a/taf/quantf/v18y2018i12p1959-1966.html) reports that this estimator predicts short-term prices better than the mid and the weighted mid. Only the abstract was read and the paper's tables were not reproduced. Values in rarely visited states are noisy, so check `count`. A visited state that never leads to a mid change raises an error.
 
+An unchanged mid leaves the next move unknown. If the destination state has no outgoing transition after spread filtering and mirroring, `micro_price` raises `ValueError`. A final transition that changes the mid still contributes its observed move to `first_adjustment`. If its destination has no outgoing transition, the recursion stops there.
+
 ## Estimate first-event probabilities
 
 ```python

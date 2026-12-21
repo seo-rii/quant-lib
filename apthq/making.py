@@ -640,6 +640,10 @@ def micro_price(quotes, tick=1.0, bins=5, max_spread=3, terms=6):
     if not moved:
         raise ValueError("the mid never changes within max_spread")
     live = [i for i in range(size) if visits[i]]
+    # A terminal jump already contributes to drift. An unchanged mid still needs
+    # a next transition, possibly supplied by the mirror of an observed state.
+    if any(stay[i][j] and not visits[j] for i in live for j in range(size)):
+        raise ValueError("unchanged mid reaches a terminal state before a mid change")
     order = {i: k for k, i in enumerate(live)}
     n = len(live)
     # Solve (I - Q) [G1 | B] = [R1 K | R2] over the visited states.

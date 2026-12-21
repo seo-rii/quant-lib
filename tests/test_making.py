@@ -1,7 +1,7 @@
 import unittest
 from copy import deepcopy
 
-from apthq.making import passive_replay
+from apthq.making import micro_price, passive_replay
 from apthq.tools import call
 
 
@@ -154,6 +154,29 @@ class PassiveReplayTests(unittest.TestCase):
         ):
             with self.subTest(options=kwargs), self.assertRaises(ValueError):
                 passive_replay([place()], 3, **kwargs)
+
+
+class MicroPriceTests(unittest.TestCase):
+    @staticmethod
+    def quotes(*rows):
+        return [dict(bid=b, ask=b + 1, bid_size=x, ask_size=10 - x) for b, x in rows]
+
+    def test_reject_unchanged_mid_ending_without_a_next_transition(self):
+        quotes = self.quotes((100, 5), (101, 9), (101, 7))
+        for path in (quotes, quotes + [quotes[-1]]):
+            with self.subTest(path=path), self.assertRaisesRegex(ValueError, "mid change"):
+                micro_price(path)
+
+    def test_terminal_jump_contributes_to_first_adjustment_and_its_mirror(self):
+        rows = micro_price(self.quotes((100, 9), (101, 5)))["states"]
+        self.assertEqual([(r["bin"], r["adjustment"]) for r in rows], [(0, -1), (4, 1)])
+
+    def test_unchanged_mid_can_reach_a_jump_through_a_mirrored_state(self):
+        # Bin 1 leads to bin 0, which has an outgoing jump only via the mirror of bin 4.
+        rows = micro_price(self.quotes((100, 9), (101, 3), (101, 1)), terms=1)["states"]
+        self.assertEqual(
+            [(r["bin"], r["adjustment"]) for r in rows], [(0, -1), (1, -1), (3, 1), (4, 1)]
+        )
 
 
 class HedgeTest(unittest.TestCase):
