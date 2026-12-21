@@ -18,6 +18,7 @@ from apthq.allocation import (
 )
 from apthq.backtest import replay
 from apthq.portfolio import allocate, asset_returns, covariance, min_variance
+from apthq.tools import call
 
 
 def panel():
@@ -216,6 +217,18 @@ class AllocationTests(unittest.TestCase):
         self.assertAlmostEqual(
             equal["risk_rmse"], math.sqrt(sum(r["risk_error"] ** 2 for r in equal["folds"]) / 3)
         )
+
+    def test_comparison_accepts_and_validates_cash_financing(self):
+        args = dict(prices=panel(), train=20, test=10, methods=["equal"])
+        baseline = compare_allocations(**args)
+        for rate in (0, 10):
+            options = {"financing_bps": rate}
+            out = call("compare_allocations", dict(args, options=options))
+            self.assertEqual(out["options"], options)
+            # Fully invested equal weights need no borrowed cash.
+            self.assertEqual(out["methods"], baseline["methods"])
+        with self.assertRaises(ValueError):
+            call("compare_allocations", dict(args, options={"financing_bps": -1}))
 
     def test_decision_time_excludes_lag_and_future_prices(self):
         prices = panel()

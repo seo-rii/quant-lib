@@ -712,6 +712,7 @@ def compare_allocations(
         "buy_fee_bps",
         "sell_fee_bps",
         "borrow_bps",
+        "financing_bps",
         "band",
         "liquidate",
         "periods",
