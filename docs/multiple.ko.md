@@ -71,7 +71,7 @@ assert test_budget(5, directions=2, windows=3)["family_size"] == 60
 
 ## 샤프 비율의 구간과 최소 실적 기간
 
-`sharpe_inference(changes, benchmark=0, risk_free=0, confidence=0.95, lags=0)`는 구간당 샤프 비율 S, PSR과 같은 표준오차 √[(1 − γ₃S + (γ₄ − 1)S²/4)/(T − 1)], 양측 정규 구간을 반환합니다. `min_track_record`는 S가 기준 S*보다 클 때 PSR이 confidence에 이르는 데 필요한 관측 수 1 + (1 − γ₃S + (γ₄ − 1)S²/4) × ratio × (z/(S − S*))²입니다. z는 단측 정규 분위수입니다. S가 기준 이하이면 null입니다. `track_record_met`은 현재 관측 수가 이 값 이상인지 나타냅니다.
+`sharpe_inference(changes, benchmark=0, risk_free=0, confidence=0.95, lags=0)`는 구간당 샤프 비율 S, PSR과 같은 표준오차 √[(1 − γ₃S + (γ₄ − 1)S²/4)/(T − 1)], 양측 정규 구간을 반환합니다. `min_track_record`는 S가 기준 S*보다 클 때 PSR이 confidence에 이르는 데 필요한 관측 수 1 + (1 − γ₃S + (γ₄ − 1)S²/4) × ratio × (z/(S − S*))²입니다. z = max(0, Φ⁻¹(confidence))입니다. `confidence ≤ 0.5`이면 S가 기준을 넘는 순간 단측 확률 목표를 이미 충족하므로 이 식의 하한인 1을 반환합니다. S가 기준 이하이면 null입니다. `track_record_met`은 추정값이 있고 현재 관측 수가 그 값 이상일 때만 참입니다.
 
 `lags`가 양수이면 수익률의 바틀렛 가중 장기분산 비율 `dependence_ratio` = 1 + 2Σ(1 − k/(lags+1))ρₖ의 제곱근을 표준오차에 곱해 `adjusted_standard_error`와 구간, z, PSR에 반영합니다. 평균 추정의 의존성만 반영하는 근사입니다. 음의 자기상관이면 비율이 1보다 작아 구간이 좁아집니다. 비율이 0 이하이면 오류입니다. 관측치는 4개 이상이어야 합니다.
 

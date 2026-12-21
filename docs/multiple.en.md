@@ -71,7 +71,7 @@ Resolution alone says nothing about power or model validity. Holm permits depend
 
 ## Sharpe interval and minimum track record
 
-`sharpe_inference(changes, benchmark=0, risk_free=0, confidence=0.95, lags=0)` returns the per-interval Sharpe S, the PSR standard error √[(1 − γ₃S + (γ₄ − 1)S²/4)/(T − 1)] and a two-sided normal interval. When S exceeds the benchmark S*, `min_track_record` is the observation count at which PSR reaches the confidence level, 1 + (1 − γ₃S + (γ₄ − 1)S²/4) × ratio × (z/(S − S*))² with the one-sided normal quantile z. It is null otherwise. `track_record_met` compares it with the current count.
+`sharpe_inference(changes, benchmark=0, risk_free=0, confidence=0.95, lags=0)` returns the per-interval Sharpe S, the PSR standard error √[(1 − γ₃S + (γ₄ − 1)S²/4)/(T − 1)] and a two-sided normal interval. When S exceeds the benchmark S*, `min_track_record` estimates how many observations PSR needs to reach the confidence level. The formula is 1 + (1 − γ₃S + (γ₄ − 1)S²/4) × ratio × (z/(S − S*))² with z = max(0, Φ⁻¹(confidence)). For `confidence ≤ 0.5` the positive Sharpe gap already meets the one-sided target, so the formula gives its lower bound of 1. When S ≤ S*, the estimate is null. `track_record_met` is true only when an estimate exists and the current count reaches it.
 
 A positive `lags` multiplies the standard error by the square root of `dependence_ratio` = 1 + 2Σ(1 − k/(lags+1))ρₖ, the Bartlett long-run variance ratio of the returns. The result feeds `adjusted_standard_error`, the interval, z and PSR. This approximates dependence in the mean only. Negative autocorrelation gives a ratio below one and a narrower interval. A nonpositive ratio is an error. At least four observations are required.
 

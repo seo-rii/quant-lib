@@ -214,12 +214,14 @@ def sharpe_inference(changes, benchmark=0.0, risk_free=0.0, confidence=0.95, lag
     needed = None
     if sharpe > benchmark:
         # Bailey and Lopez de Prado: observations for PSR(benchmark) to reach confidence.
+        # A positive Sharpe gap already meets any one-sided target up to 50%.
+        required_z = max(0.0, normal.inv_cdf(confidence))
         needed = (
             1
             + moments["standard_error"] ** 2
             * (n - 1)
             * ratio
-            * (normal.inv_cdf(confidence) / (sharpe - benchmark)) ** 2
+            * (required_z / (sharpe - benchmark)) ** 2
         )
     result = _multiple_score(dict(moments, standard_error=error), benchmark, "psr")
     result.update(

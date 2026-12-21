@@ -3,7 +3,12 @@ import random
 import unittest
 
 from apthq.metrics import performance
-from apthq.multiple import adjust_pvalues, deflated_sharpe, probabilistic_sharpe
+from apthq.multiple import (
+    adjust_pvalues,
+    deflated_sharpe,
+    probabilistic_sharpe,
+    sharpe_inference,
+)
 
 
 class MultipleTests(unittest.TestCase):
@@ -79,6 +84,20 @@ class SharpeTests(unittest.TestCase):
         tail = probabilistic_sharpe([0, 0.01] * 100)
         self.assertGreater(tail["pvalue"], 0)
         self.assertLess(tail["pvalue"], 1e-30)
+
+    def test_one_sided_track_record_at_low_confidence(self):
+        changes = [0.01, -0.01, 0.02, -0.01]
+        for confidence in (0.25, 0.5, 0.75):
+            with self.subTest(confidence=confidence):
+                result = sharpe_inference(changes, confidence=confidence)
+                self.assertEqual(result["track_record_met"], result["psr"] >= confidence)
+                if confidence <= 0.5:
+                    self.assertEqual(result["min_track_record"], 1.0)
+                else:
+                    self.assertGreater(result["min_track_record"], len(changes))
+        below = sharpe_inference(changes, benchmark=1, confidence=0.25)
+        self.assertIsNone(below["min_track_record"])
+        self.assertFalse(below["track_record_met"])
 
     def test_deflation_trial_scale(self):
         x = self.changes
