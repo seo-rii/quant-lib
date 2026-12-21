@@ -505,60 +505,82 @@ inline QuotePlan quote_plan(std::vector<Level> bids, std::vector<Level> asks, Re
                     "clear must lie in 0..limit");
     detail::require(!rule.quote_size || *rule.quote_size >= 1, "quote_size must be positive");
     QuotePlan plan;
-    plan.reference = fair - rule.skew * position;
-    Units room_buy = limit - position, room_sell = limit + position;
-    const auto hit = [&](bool buy, OrderKind kind, Real anchor, Real edge, Units cap) {
+    plan.reference = detail::finite(fair - rule.skew * position);
+    // As in can_post, capacity can reach 2 * INT64_MAX. Only actual orders
+    // and the total on each side need to fit in signed Units.
+    using U = std::uint64_t;
+    U room_buy = U(limit) - U(position), room_sell = U(limit) + U(position);
+    const auto add_order = [&](bool buy, OrderKind kind, Units ticks, U quantity) {
+        Units& total = buy ? plan.buy_quantity : plan.sell_quantity;
+        detail::require(quantity <= U(std::numeric_limits<Units>::max() - total),
+                        "order quantity exceeds signed range");
+        const Units units = static_cast<Units>(quantity);
+        total += units;
+        (buy ? room_buy : room_sell) -= quantity;
+        plan.orders.push_back({buy, kind, ticks, units});
+        return plan.orders.back();
+    };
+    const auto hit = [&](bool buy, OrderKind kind, Real anchor, Real edge, U cap) {
         auto& book = buy ? asks : bids;
-        Units& room = buy ? room_buy : room_sell;
+        const U& room = buy ? room_buy : room_sell;
         for (auto& level : book) {
             if (!level.size) continue;
             const Real gain = buy ? anchor - level.ticks : level.ticks - anchor;
-            const Units units = std::min({level.size, room, cap});
-            if (gain < edge || (kind == OrderKind::take && gain <= 0) || units <= 0) break;
-            plan.orders.push_back({buy, kind, level.ticks, units});
-            level.size -= units;
-            room -= units;
+            const U units = std::min({U(level.size), room, cap});
+            if (gain < edge || (kind == OrderKind::take && gain <= 0) || !units) break;
+            add_order(buy, kind, level.ticks, units);
+            level.size -= static_cast<Units>(units);
             cap -= units;
         }
     };
     hit(true, OrderKind::take, plan.reference, rule.take_edge, room_buy);
     hit(false, OrderKind::take, plan.reference, rule.take_edge, room_sell);
-    Units expected = position;
-    for (const auto& o : plan.orders) expected += o.buy ? o.quantity : -o.quantity;
+    const Units expected = position + plan.buy_quantity - plan.sell_quantity;
     if (rule.clear && expected > *rule.clear)
         hit(false, OrderKind::clear, fair, 0, expected - *rule.clear);
     else if (rule.clear && expected < -*rule.clear)
         hit(true, OrderKind::clear, fair, 0, -*rule.clear - expected);
     const auto post = [&](bool buy) -> std::optional<PlanOrder> {
+        const U room = buy ? room_buy : room_sell;
+        if (!room) return std::nullopt;
         const int sign = buy ? 1 : -1;
-        const Real raw = plan.reference - sign * rule.make_edge;
-        Real price = buy ? std::floor(raw) : std::ceil(raw);
-        // A zero edge on a grid reference would put both quotes at one price.
-        if (price == plan.reference) price -= sign;
+        const Real raw = detail::finite(plan.reference - sign * rule.make_edge);
+        const Real price = buy ? std::floor(raw) : std::ceil(raw);
+        // 2^63 is exact even when long double rounds INT64_MAX up to 2^63.
+        // Keep out-of-range prices until the book has constrained the quote.
+        constexpr U upper = U(std::numeric_limits<Units>::max()) + 1;
+        U ticks = 0;
+        if (price > Real(upper)) {
+            ticks = upper;
+        } else if (price >= 0) {
+            ticks = static_cast<U>(price);
+            // A zero edge on a grid reference would put both quotes at one price.
+            if (price == plan.reference) {
+                if (!buy) ++ticks;
+                else if (ticks) --ticks;
+            }
+        }
         // Step one tick ahead of the best resting level only when it leaves more
         // edge than required. Stay one tick inside the remaining opposite quotes.
         for (auto level : buy ? bids : asks) {
             if (!level.size) continue;
-            if (sign * (price - level.ticks) > 0) price = level.ticks + sign;
+            const U same = U(level.ticks);
+            ticks = buy ? std::min(ticks, same + 1) : std::max(ticks, same - 1);
             break;
         }
         for (auto level : buy ? asks : bids) {
             if (!level.size) continue;
-            const Real inside = level.ticks - sign;
-            price = buy ? std::min(price, inside) : std::max(price, inside);
+            const U other = U(level.ticks);
+            ticks = buy ? std::min(ticks, other - 1) : std::max(ticks, other + 1);
             break;
         }
-        Units& room = buy ? room_buy : room_sell;
-        const Units units = rule.quote_size ? std::min(room, *rule.quote_size) : room;
-        if (units <= 0 || price <= 0) return std::nullopt;
-        room -= units;
-        const PlanOrder order{buy, OrderKind::make, static_cast<Units>(price), units};
-        plan.orders.push_back(order);
-        return order;
+        if (!ticks) return std::nullopt;
+        detail::require(ticks < upper, "quote price exceeds signed range");
+        const U units = rule.quote_size ? std::min(room, U(*rule.quote_size)) : room;
+        return add_order(buy, OrderKind::make, static_cast<Units>(ticks), units);
     };
     plan.bid = post(true);
     plan.ask = post(false);
-    for (const auto& o : plan.orders) (o.buy ? plan.buy_quantity : plan.sell_quantity) += o.quantity;
     return plan;
 }
 

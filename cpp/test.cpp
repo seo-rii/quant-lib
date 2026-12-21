@@ -213,6 +213,46 @@ static void quoting() {
     rejects([&] { fair_value(bids, {}, 1); });
 }
 
+static void quote_limits() {
+    constexpr Units max = std::numeric_limits<Units>::max();
+    QuoteRule rule;
+    rule.quote_size = 1;
+    // The available capacity can exceed INT64_MAX even for a one-unit order.
+    for (Units position : {Units(1), Units(-1), max, -max}) {
+        const auto plan = quote_plan({}, {}, 100, position, max, rule);
+        assert(plan.buy_quantity == (position < max ? 1 : 0));
+        assert(plan.sell_quantity == (position > -max ? 1 : 0));
+        if (position < max) assert(plan.bid && plan.bid->ticks == 99);
+        if (position > -max) assert(plan.ask && plan.ask->ticks == 101);
+        rejects([&] { quote_plan({}, {}, 100, position, max); });
+    }
+    // Check each side's total, including both aggressive and resting orders.
+    assert(quote_plan({}, {{99, max - 1}}, 100, -1, max, rule).buy_quantity == max);
+    assert(quote_plan({{101, max - 1}}, {}, 100, 1, max, rule).sell_quantity == max);
+    rejects([&] { quote_plan({}, {{99, max}}, 100, -1, max, rule); });
+    rejects([&] { quote_plan({{101, max}}, {}, 100, 1, max, rule); });
+    rejects([&] { quote_plan({}, {{98, max}, {99, 1}}, 100, -1, max, rule); });
+    rejects([&] { quote_plan({{102, max}, {101, 1}}, {}, 100, 1, max, rule); });
+
+    // 2^63 is exactly representable even when long double has 53 significant bits.
+    constexpr Real upper = 0x1p63L;
+    rejects([&] { quote_plan({}, {}, Real(max), 0, 1, rule); });
+    rule.make_edge = 0;
+    assert(quote_plan({}, {}, upper, -1, 1, rule).bid.value().ticks == max);
+    rejects([&] { quote_plan({}, {}, upper, 0, 1, rule); });
+    rejects([&] { quote_plan({}, {}, 2 * upper, -1, 1, rule); });
+    assert(quote_plan({{99, 1}}, {}, 2 * upper, -1, 1, rule).bid.value().ticks == 100);
+    assert(quote_plan({}, {{max, 1}}, 100, 0, 1, rule).ask.value().ticks == max - 1);
+    rule.take_edge = upper;
+    assert(quote_plan({{max - 1, 1}}, {}, 100, 0, 1, rule).ask.value().ticks == max);
+    rejects([&] { quote_plan({{max, 1}}, {}, 100, 0, 1, rule); });
+    rule.make_edge = std::numeric_limits<Real>::max();
+    rejects([&] { quote_plan({}, {}, rule.make_edge, 0, 1, rule); });
+    rule.make_edge = 1;
+    rule.skew = std::numeric_limits<Real>::max();
+    rejects([&] { quote_plan({}, {}, 100, 2, 2, rule); });
+}
+
 static void exact_edges() {
     for (Real last : {12.0L, 12.0000000000000001L}) {
         Breakout b(3);
@@ -551,6 +591,7 @@ int main() {
     signals();
     execution();
     quoting();
+    quote_limits();
     exact_edges();
     passive();
     games();
