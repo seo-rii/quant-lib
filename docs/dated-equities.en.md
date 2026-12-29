@@ -36,6 +36,13 @@ Preserve issuer ID, accession, form, filing date, unit, period boundaries and co
 3. Use market value on the same basis as the share count. A 2-for-1 split changes 80 × 100 into 40 × 200, preserving a value of 8,000. Dividend-reinvested prices cannot directly value the business. Distinguish dated cover shares from weighted EPS denominators. Check magnitudes within the filing and against earlier reports. Both basic and diluted counts can share a thousandfold unit error.
 4. At a merger, add cash and the contemporaneous value of stock received. With a final raw close of 50, cash of 10 and half an acquirer share worth 82 per whole share, proceeds are 51. Apply the ratio 51/50 once to a previously adjusted mark. Check whether the price feed already includes the distribution.
 
+## Recompute orders with the future removed
+
+1. Derive decisions and fills independently from the venue calendar and the rebalance schedule. Check them against the run log, including all-cash rounds.
+2. At each decision, truncate prices and membership history through that date. Rejoin filings published strictly earlier under a date-only convention. Hide subsequent entries and future exit dates. Use the applicable cutoff instead when exact publication times and venue deadlines are available.
+3. Compare eligible issuers, accessions, missingness, scores and target weights. Align by security ID because removing later entrants can change column order. A missing target in a complete list of long-only weights can represent zero. Missing accounting values and returns need their own treatment. Keep actual fills and subsequent profits out of the decision comparison.
+4. At representative dates, truncate raw observations first and recompute the annual and year-to-date bridge. Slicing a table of derived features alone can miss contamination already present in the features. Source revisions and historical mapping errors require separate checks.
+
 ## Separate selection from attribution
 
 - **Freeze the design.** Record candidate list, count, sizing, clocks, costs, objective, tie-break and date ranges. Distinguish a prespecified rule, a training-only selection and a hindsight winner. A blend of rules picked using both periods remains exploratory.

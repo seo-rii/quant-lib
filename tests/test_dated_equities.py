@@ -37,6 +37,22 @@ class EquityClockTests(unittest.TestCase):
         self.assertEqual(screen([old, fresh], [report], 4)["missing"], ["A"])
         self.assertEqual(screen([old, fresh], [report], 5)["unavailable"], ["A"])
 
+    def test_rebuild_before_entrant_exit_and_filing_revision(self):
+        days = [20240301, 20240304, 20240305, 20240306]
+        initial = dict(issuer="I", period=20231231, filed=20240302, score=3, accession="x")
+        raw = [initial, dict(initial, filed=20240305, score=-1, accession="y")]
+        quote = dict(symbol="A", issuer="I", event_time=days[1], available_at=days[1],
+                     value=10, member=True, tradable=True)
+        quotes = [quote, dict(quote, event_time=days[-1], available_at=days[-1], member=False),
+                  dict(quote, symbol="B", event_time=days[-1], available_at=days[-1])]
+        for i in (1, 2, 3):
+            date = days[i]
+            prefix = releases(days[:i+1], [r for r in raw if r["filed"] < date])
+            known = [q for q in quotes if q["available_at"] <= date]
+            self.assertEqual(screen(quotes, releases(days, raw), date), screen(known, prefix, date))
+        self.assertEqual(screen(quotes, releases(days, raw), days[-1])["scored"],
+                         [("B", -1, "y")])
+
     def test_invalid_clocks_fail(self):
         with self.assertRaises(ValueError):
             releases([4, 4], [])
