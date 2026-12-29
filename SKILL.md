@@ -1,6 +1,6 @@
 ---
 name: quant-lib
-description: Run offline quantitative research with quant-lib (apthq). Use for cost-aware backtests, walk-forward strategy comparisons, portfolio and factor analysis, order-book replay, derivatives pricing, and standalone Python or C++ bundles. 퀀트 전략 백테스트, 거래 비용과 체결 모의실험, 포트폴리오 분석에 사용합니다.
+description: Run offline quantitative research with quant-lib (apthq). Use for cost-aware backtests, historical stock universes, as-filed fundamentals, walk-forward strategy comparisons, portfolio and factor analysis, order-book replay, derivatives pricing, and standalone Python or C++ bundles. 퀀트 전략 백테스트, 공시 시점과 생존 편향 점검, 거래 비용과 체결 모의실험, 포트폴리오 분석에 사용합니다.
 ---
 
 # Quant Lib
@@ -30,12 +30,15 @@ For a user's analysis, use their inputs and label any assumptions. Keep data, re
 | Question | Tools and checks |
 |---|---|
 | How did one strategy perform? | Use `backtest` with either a `candidate` or explicit `targets`. For an existing series of decimal returns use `performance`. Check [signal warm-up](docs/signals.en.md) and [trading costs](docs/costs.en.md). |
+| Does a stock screen beat an index? | Read the [historical equity guide](docs/dated-equities.en.md) or [한국어 가이드](docs/dated-equities.ko.md) for changing membership, filing dates, share counts, missing coverage, delisting proceeds and search bias. Try the [offline example](examples/dated_equities.py) before adapting an issuer join. |
 | Does the selection hold up? | `compare` ranks in sample. Use `experiment` for [walk-forward evaluation](docs/research.en.md) or `audit` for a [frozen final holdout](docs/audit.en.md). Set `train`, `test` and `gap` in return intervals where applicable. Keep the holdout out of tuning. |
 | How do exposures or forecasts differ? | Use [compare_allocations](docs/portfolio.en.md), [factor_experiment](docs/factors.en.md), [pairs_lab](docs/pairs.en.md) or [loss_table](docs/forecast-comparison.en.md). Align dates, labels, asset order and execution assumptions across alternatives. |
 | Can an order fill? | Use [sweep or quote_plan](docs/calculators.en.md) for one book, [passive_replay](docs/making.en.md) for queue events, and [order_ledger](docs/ledger.en.md) for acknowledged fills. A close alone cannot establish queue position. |
 | How should a contract or decision be evaluated? | Check [pricing conventions](docs/derivatives.en.md), [volatility units](docs/volatility.en.md) or the [decision horizon](docs/decision.en.md) before selecting a tool. |
 
 ## Verify and report
+
+For a stock screen, record coverage at each decision and trace exits through settlement. Separate the rule specified up front, any training-only selection and the best result found after inspecting the evaluation period. Mark periods used to choose a blend or change a filter as exploratory.
 
 For weight replays put `lag`, `fee_bps` and `slippage_bps` inside `options`. Defaults are one bar of lag and zero costs. Apply the lag once. Use `eligibility="common_ready"` when strategies need a shared warm-up. State the actual timing and costs alongside results.
 
