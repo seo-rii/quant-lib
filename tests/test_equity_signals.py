@@ -2,10 +2,30 @@ from datetime import date
 from math import exp
 import unittest
 
-from examples.equity_signals import buffered, example, log_components, reports
+from examples.equity_signals import buffered, example, exit_mark, joint_targets, log_components, reports
 
 
 class EquitySignalTests(unittest.TestCase):
+    def test_net_targets_keep_canceled_slots_in_cash(self):
+        goals, cash = example()["net_targets_and_cash"]
+        self.assertEqual(goals, {"X": .5, "Z": .2})
+        self.assertAlmostEqual(cash, .3)
+        _, cash = joint_targets([.6,.4], [dict(X=.5, Y=.25),dict(X=.5, Z=.5)], [set(),set()])
+        self.assertAlmostEqual(cash, .15)
+        for bad in ([1.1], [-1.], [float("nan")], []):
+            with self.assertRaises(ValueError):
+                joint_targets(bad, [dict(X=1.)], [set()])
+        with self.assertRaises(ValueError):
+            joint_targets([1.], [dict(X=1.1)], [set()])
+
+    def test_exit_mark_applies_one_raw_payout_ratio(self):
+        self.assertAlmostEqual(example()["payout_mark"], 90.)
+        self.assertAlmostEqual(exit_mark(10., 5., 0.), 0.)
+        with self.assertRaises(ValueError):
+            exit_mark(10., 5., 1., shares=2.)
+        with self.assertRaises(ValueError):
+            exit_mark(10., float("nan"), 2.)
+
     def test_release_counts_people_on_the_correct_sessions(self):
         result = example()
         self.assertEqual(result["known_monday"], 1)

@@ -60,6 +60,36 @@ def buffered(scores, previous, continuous, count, *, multiple=2, seed=None):
     return kept + entrants[:count - len(kept)]
 
 
+def joint_targets(budgets, instructions, canceled):
+    """Combine current goals by security, excluding invalidated instructions.
+
+    The caller first updates the selection state through the decision time.
+    Cancellations are per strategy and persist until a fresh selection.
+    Leftover budget remains cash, including canceled and unallocated slots.
+    """
+    if (len(budgets) != len(instructions) or len(canceled) != len(budgets)
+            or any(not isfinite(b) or b < 0 for b in budgets) or sum(budgets) > 1 + 1e-12):
+        raise ValueError("invalid budgets or strategy alignment")
+    targets = {}
+    for fraction, goals, blocked in zip(budgets, instructions, canceled):
+        if (any(not isfinite(w) or w < 0 for w in goals.values())
+                or sum(goals.values()) > 1 + 1e-12):
+            raise ValueError("invalid component goals")
+        for key, weight in goals.items():
+            if key not in blocked and fraction * weight > 0:
+                targets[key] = targets.get(key, 0.) + fraction * weight
+    return targets, max(0., 1 - sum(targets.values()))
+
+
+def exit_mark(last_mark, last_close, cash, shares=0., successor_close=0.):
+    """Compute a one-time exit mark using the raw predecessor and successor closes."""
+    numbers = [last_mark, last_close, cash, shares, successor_close]
+    if (any(not isfinite(x) or x < 0 for x in numbers)
+            or not last_mark or not last_close or (shares and not successor_close)):
+        raise ValueError("incomplete payout terms")
+    return last_mark * ((cash + shares * successor_close) / last_close)
+
+
 def example():
     days = [date(2024, 2, 29)] + [date(2024, 3, d) for d in (1, 4, 5, 6)]
     row = dict(issuer="I", owner="O1", trade=days[1], filed=date(2024, 3, 2), code="P")
@@ -71,6 +101,9 @@ def example():
         "continuous": buffered(values, ["A"], ["A"], 2),
         "removed_and_back": buffered(values, ["A"], [], 2),
         "split_day": log_components(100., 102., 50., 51.),
+        "net_targets_and_cash": joint_targets([.6, .4], [dict(X=.5, Y=.25), dict(X=.5, Z=.5)],
+                                             [{"Y"}, set()]),
+        "payout_mark": exit_mark(80., 40., 10., .5, 70.),
     }
 
 
