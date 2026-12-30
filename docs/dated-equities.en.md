@@ -2,6 +2,8 @@
 
 [한국어](dated-equities.ko.md) · [Skill](../SKILL.md) · [Information clocks](data-contract.en.md) · [Working example](../examples/dated_equities.py)
 
+For Form 4 trades, split-day returns, ranking ties and retention rules see [signal diagnostics](equity-signals.en.md).
+
 ## Join two clocks
 
 Determine which **security** could be bought and which **issuer** facts were observable at each decision. Resolve the two histories separately before joining them. The example uses synthetic observations. Set `QL` to the absolute skill directory.
