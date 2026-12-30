@@ -53,6 +53,7 @@ python3 -I -S -B "$QL/examples/equity_signals.py"
 
 5. If regular liquidations reset the schedule, also test without them. An uninterrupted five-session review and 63-session selection repeat together every 315 sessions, their least common multiple. Compare both calendars again after an identical warm-up.
 6. **Group orders by actual execution date to measure concentration.** A sale at today’s close may appear in the return ending today while a purchase at the same close appears in the next return. Put both on today’s ledger. Gross traded value can exceed capital when selling and reinvesting. Report annual volume, peak daily volume, active trading dates and the effect of a common terminal exit separately.
+7. To check spacing sensitivity, hold the first launch fixed and move the others independently by up to one session. Report the range across all combinations. Shift the decision dates too. Delaying fills while retaining decisions tests a different assumption. To see whether one year drives the timing spread, omit that same year's realized returns from every tranche after the common close and recompute aggregate wealth. Label checks added after reviewing results as post hoc and keep the original schedule.
 
 ## Distinguishing data coverage from exit proceeds
 
