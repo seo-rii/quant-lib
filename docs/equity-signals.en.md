@@ -51,6 +51,9 @@ python3 -I -S -B "$QL/examples/equity_signals.py"
 3. Report the actual launch and a common interval starting after the last tranche has earned its first return. Compare with both a fully invested index and an index bought in the same installments. Keep accrued balances in the live path. Normalizing all balances at the common close is a separate diagnostic for timing.
 4. Rotate launch offsets over the full repeating cycle. Keep the returns on their original dates. Pair the single and staggered accounts at each origin over identical dates. Count duplicate combinations and report the 10th–90th percentile spread in annualized return, worst drawdown and fraction ahead of the index. A smaller spread can coexist with lower growth or a deeper drawdown. Overlapping histories are dependent.
 
+5. If regular liquidations reset the schedule, also test without them. An uninterrupted five-session review and 63-session selection repeat together every 315 sessions, their least common multiple. Compare both calendars again after an identical warm-up.
+6. **Group orders by actual execution date to measure concentration.** A sale at today’s close may appear in the return ending today while a purchase at the same close appears in the next return. Put both on today’s ledger. Gross traded value can exceed capital when selling and reinvesting. Report annual volume, peak daily volume, active trading dates and the effect of a common terminal exit separately.
+
 ## Distinguishing data coverage from exit proceeds
 
 - Count candidates, distinct issuers, valid filings, scorable names per signal and their intersection at each decision. Compare ranked selections with the same sizing formula applied to all scorable names. If sampling the same count randomly, also compare results before costs because turnover can change. A separate control granting each unscorable name 1/N must include its realized returns and removal losses.
