@@ -3,9 +3,27 @@ from math import exp
 import unittest
 
 from examples.equity_signals import buffered, example, exit_mark, joint_targets, log_components, reports
+from examples.equity_signals import staggered_wealth
 
 
 class EquitySignalTests(unittest.TestCase):
+    def test_idle_cash_and_drift_without_daily_transfers(self):
+        self.assertEqual(example()["staggered_wealth"], [1., 1.5, 1.])
+        paths = [[1., 0., -.5], [0., 0.]]
+        self.assertEqual(staggered_wealth([0, 1], paths), [1., 1.5, 1.5, 1.])
+        self.assertEqual(staggered_wealth([0, 1], paths, rebase=2), [1., .75])
+        self.assertEqual(staggered_wealth([1, 0], paths[::-1]), [1., 1.5, 1.5, 1.])
+
+    def test_launch_offsets_and_common_horizon_are_checked(self):
+        for starts, paths in [([], []), ([0], []), ([-1], [[0.]]), ([True], [[0.]]),
+                              ([0], [[]]), ([0], [[-1.]]), ([0], [[float("nan")]]),
+                              ([0, 0], [[0.], [0.]]), ([0, 1], [[0.], [0.]])]:
+            with self.assertRaises(ValueError):
+                staggered_wealth(starts, paths)
+        for cut in (1, 3, 2.):
+            with self.assertRaises(ValueError):
+                staggered_wealth([0, 1], [[0.]*3, [0.]*2], rebase=cut)
+
     def test_net_targets_keep_canceled_slots_in_cash(self):
         goals, cash = example()["net_targets_and_cash"]
         self.assertEqual(goals, {"X": .5, "Z": .2})

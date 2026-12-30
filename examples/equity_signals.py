@@ -81,6 +81,33 @@ def joint_targets(budgets, instructions, canceled):
     return targets, max(0., 1 - sum(targets.values()))
 
 
+def staggered_wealth(starts, paths, *, rebase=None):
+    """Equal initial capital, idle at zero interest until each independent launch.
+
+    starts are session offsets. Each path begins with the first NET return after
+    that close and ends at the same close. Rebase only for a common-date diagnostic.
+    """
+    if (not starts or len(starts) != len(paths)
+            or any(type(s) is not int or s < 0 for s in starts)
+            or len(set(starts)) != len(starts)):
+        raise ValueError("supply distinct launch offsets and a path for each")
+    end = starts[0] + len(paths[0])
+    if any(not path or s + len(path) != end
+           or any(not isfinite(r) or r <= -1 for r in path)
+           for s, path in zip(starts, paths)):
+        raise ValueError("need aligned paths with strictly positive gross returns")
+    if rebase is not None and (type(rebase) is not int or not max(starts) < rebase < end):
+        raise ValueError("rebase after each first return and before the end")
+    total = [1.]
+    values = [1.] * len(starts)
+    for t in range(rebase or 0, end):
+        for j, s in enumerate(starts):
+            if t >= s:
+                values[j] *= 1 + paths[j][t-s]
+        total.append(sum(values) / len(values))
+    return total
+
+
 def exit_mark(last_mark, last_close, cash, shares=0., successor_close=0.):
     """Compute a one-time exit mark using the raw predecessor and successor closes."""
     numbers = [last_mark, last_close, cash, shares, successor_close]
@@ -104,6 +131,7 @@ def example():
         "net_targets_and_cash": joint_targets([.6, .4], [dict(X=.5, Y=.25), dict(X=.5, Z=.5)],
                                              [{"Y"}, set()]),
         "payout_mark": exit_mark(80., 40., 10., .5, 70.),
+        "staggered_wealth": staggered_wealth([0, 1], [[1., -.5], [0.]]),
     }
 
 
