@@ -13,6 +13,14 @@ python3 -m apthq call portfolio_replay '{"prices":"@close,peer","method":"rotate
 python3 -m apthq call experiment @examples/experiment.json --csv examples/market.csv
 ```
 
+심판 로그 두 개를 시드별로 비교할 때는 JSON 요청 없이 `paired`를 씁니다.
+
+```sh
+python3 -m apthq paired baseline.log candidate.log --target 5000
+```
+
+`(seed N): score X` 줄이 있는 로그나 `seed,score` 두 열을 읽습니다. 후보에서 기준을 뺀 평균 차이와 표준오차, 95% 구간, 실패 수를 반환합니다. `pairs_needed`는 `--target`만큼의 차이(생략하면 관측된 차이)를 양측 5%, 검정력 80%로 구분하는 데 필요한 시드 수입니다. 시드가 30개 미만이거나 구간이 0을 포함하면 `verdict`는 `undecided`입니다. 여러 후보 중 하나를 고른 뒤에는 새 시드에서 다시 비교하세요. CLI 전용 명령이며 MCP 도구에는 없습니다.
+
 `list 이름`은 필수 키·자료형·기본값이 있는 실제 JSON 스키마를 보여 줍니다. `call 이름` 뒤에 JSON 객체를 직접 쓰거나 표준 입력이면 `-`, CLI 전용 요청 파일이면 `@경로.json`을 넣습니다. `catalog`는 객체를 생략할 수 있습니다. MCP에서는 같은 이름과 인자 객체를 씁니다. Python에서는 `apthq.tools.call(name, arguments, columns)` 또는 개별 계산 함수를 사용합니다. CLI 입력 오류는 종료 코드 2, MCP 도구 오류는 `isError`와 짧은 원인을 반환합니다.
 
 ## 가격 데이터

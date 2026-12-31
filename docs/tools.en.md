@@ -13,6 +13,14 @@ python3 -m apthq call portfolio_replay '{"prices":"@close,peer","method":"rotate
 python3 -m apthq call experiment @examples/experiment.json --csv examples/market.csv
 ```
 
+Use `paired` to compare two judge logs by seed without writing a JSON request.
+
+```sh
+python3 -m apthq paired baseline.log candidate.log --target 5000
+```
+
+It reads logs with `(seed N): score X` lines or two `seed,score` columns. It returns the mean of candidate minus baseline, its standard error, a 95% interval and the failure counts. `pairs_needed` is the number of seeds that separates a gain of `--target` (or the observed gain when omitted) at two-sided 5% with 80% power. `verdict` stays `undecided` below 30 seeds or while the interval contains zero. After picking one of several candidates, compare it again on fresh seeds. This is a CLI command and is not exposed over MCP.
+
 `list NAME` prints the actual JSON schema with required keys, types and defaults. `call NAME` takes an inline JSON object, `-` for stdin or `@path.json` for a CLI-only request file. Omit the object for `catalog`. In an MCP client use the same name and send the object as arguments. From Python call `apthq.tools.call(name, arguments, columns)` or import the calculation directly. CLI errors exit with code 2. MCP tool errors return `isError` and a short diagnostic.
 
 ## Price data

@@ -26,6 +26,10 @@ def main(argv=None):
     run.add_argument("--manifest", help="metadata JSON file for --history")
     log = sub.add_parser("history", help="verify and summarize a local experiment log")
     log.add_argument("path")
+    pair = sub.add_parser("paired", help="compare two judge logs or seed,score files by seed")
+    pair.add_argument("baseline")
+    pair.add_argument("candidate")
+    pair.add_argument("--target", type=float, help="smallest score gain worth detecting")
     server = sub.add_parser("mcp", help="start sequential stdio server")
     for item in (listing, server):
         item.add_argument("--group", choices=sorted(GROUPS))
@@ -45,6 +49,10 @@ def main(argv=None):
             from .bundle import bundle
 
             out = bundle(args.entry, args.output)
+        elif args.command == "paired":
+            from .paired import compare_files
+
+            out = compare_files(args.baseline, args.candidate, args.target)
         elif args.command == "history":
             from .history import history
 
