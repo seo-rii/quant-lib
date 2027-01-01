@@ -19,7 +19,13 @@ Use `paired` to compare two judge logs by seed without writing a JSON request.
 python3 -m apthq paired baseline.log candidate.log --target 5000
 ```
 
-It reads logs with `(seed N): score X` lines or two `seed,score` columns. It returns the mean of candidate minus baseline, its standard error, a 95% interval and the failure counts. `pairs_needed` is the number of seeds that separates a gain of `--target` (or the observed gain when omitted) at two-sided 5% with 80% power. `verdict` stays `undecided` below 30 seeds or while the interval contains zero. After picking one of several candidates, compare it again on fresh seeds. This is a CLI command and is not exposed over MCP.
+Give each program the same independent seeds. Supply the judge's score output with `(seed N): score X` lines or two `seed,score` columns, one result per seed. A bare `score 0` and its `Day N:` error count as one failed run worth zero. A zero with final cash or a zero in the two-column file is a valid score.
+
+- Check `pairs` against the planned count. Seeds missing from both logs are undetectable. The CLI reports candidate minus baseline on common seeds, the standard error and an approximate 95% normal interval.
+- `verdict` stays `undecided` if either log has failures, seeds differ, fewer than 30 pairs match, or the interval includes zero. With complete, failure-free data and at least 30 pairs, equal scores on every seed give `identical`.
+- `pairs_needed` estimates the **total** independent pairs for 80% power at two-sided 5%, with a floor of 30. Set `--target` to a positive gain for planning. It does not change the verdict. Omit it to use the absolute observed difference. A zero effect or zero spread leaves the estimate `null`. Confirm a selected winner on fresh seeds.
+
+`paired` is available in the CLI only.
 
 `list NAME` prints the actual JSON schema with required keys, types and defaults. `call NAME` takes an inline JSON object, `-` for stdin or `@path.json` for a CLI-only request file. Omit the object for `catalog`. In an MCP client use the same name and send the object as arguments. From Python call `apthq.tools.call(name, arguments, columns)` or import the calculation directly. CLI errors exit with code 2. MCP tool errors return `isError` and a short diagnostic.
 
